@@ -541,12 +541,21 @@ and re-exports the public symbols historical imports expect.
   API response) and the joined tool-result payload (`chars / 4`), and counts tool
   calls, calls to the tool under test (`--tool`, exact match, default `LSP`) and
   Bash calls. The report is per-session means with a signed with-minus-without
-  delta and percent. It is **refused** (exit 1, nothing written) when an arm is
-  empty, the "with" arm never called the tool, the "without" arm did, a file is
-  missing or not a native Claude transcript, or a file carries no `usage` (an
-  unmeasured session would count as zero and fake a saving). Caveats name the
-  subagent files folded in, an arm with fewer than 3 sessions (a direction, not a
-  confirmed saving), and a model mismatch between arms. Run sheet:
+  delta and percent. Bash calls are counted independently of `--tool`, so
+  `--tool Bash` shows both rows. It is **refused** (exit 1, nothing written) when
+  an arm is empty; when **any** "with" session never called the tool or **any**
+  "without" session did, each session checked on its own after its subagents
+  are folded in and named in the error (an arm total would let one good run
+  carry a fallback run and lift `n`); when one transcript is read twice, by file
+  identity (device + inode) across both arms, path aliases, symlinks and
+  auto-included subagents; when `--out` is the same file as any input; or when a
+  file is missing, not a native Claude transcript, or carries no `usage` (an
+  unmeasured session would count as zero and fake a saving). Models are counted
+  on billed responses where usage is charged (`ParseResult.usage_by_model`, which
+  sums to `session_usage_messages`), not on tool calls, so a tool-less final
+  answer by another model is seen; caveats name the subagent files folded in, an
+  arm with fewer than 3 sessions (a direction, not a confirmed saving), and mixed
+  models (more than one model in either arm, or different sets). Run sheet:
   `protocols/lsp.md` (gopls `LSP` vs `rg` on mirrorball).
 
 ## Testing

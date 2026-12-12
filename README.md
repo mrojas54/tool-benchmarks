@@ -337,10 +337,12 @@ total, tool-result payload `chars / 4`, API responses, tool calls, calls to the
 tool, Bash calls) with a signed with-minus-without delta; negative means the tool
 spent less. Usage is charged once per API response (S43) and
 `<uuid>/subagents/*.jsonl` is folded in unless `--exclude-subagents`. The run is
-refused, with nothing written, when the "with" arm never called the tool, the
-"without" arm did, an arm is empty, or a file is missing, not a Claude
-transcript, or has no `usage`. Fewer than 3 sessions per arm and a model
-mismatch are named under the table. The operator run sheet, with the gopls
+refused, with nothing written, when any "with" session never called the tool or
+any "without" session did (each session checked on its own and named), an arm is
+empty, a transcript is passed twice (by file identity, so aliases and symlinks
+count), `--out` is one of the inputs, or a file is missing, not a Claude
+transcript, or has no `usage`. Fewer than 3 sessions per arm and mixed models
+(counted on billed responses) are named under the table. The operator run sheet, with the gopls
 `LSP`-vs-`rg` task on mirrorball, is [`protocols/lsp.md`](protocols/lsp.md).
 
 ## Worktree reclaim reporter

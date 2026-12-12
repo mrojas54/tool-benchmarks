@@ -12,13 +12,16 @@ API response (S43), plus the joined tool-result payload (`chars / 4`, the
 repo's context-cost metric). Nothing is seeded and nothing is estimated.
 
 The comparison is refused, never softened, when it would measure the wrong
-thing: a "with" arm that never called the tool, a "without" arm that did, an
-empty arm, or a session file with no `usage` at all.
+thing: any "with" session that never called the tool, any "without" session
+that did (each checked on its own, after its subagents are folded in, so one
+good run cannot carry a bad one), an empty arm, a transcript passed twice, an
+`--out` that is one of the inputs, or a session file with no `usage` at all.
 """
 
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -55,7 +58,10 @@ class ArmTotals:
     focus_calls: int = 0
     bash_calls: int = 0
     result_tokens: int = 0
-    models: set[str] = field(default_factory=set)
+    # Billed responses per model, counted where usage is charged (S44).
+    models: dict[str, int] = field(default_factory=dict)
+    # One entry per session (its subagents folded in), for per-run validation.
+    per_session: list[tuple[Path, int]] = field(default_factory=list)
 
     @property
     def total_tokens(self) -> int:
@@ -106,15 +112,16 @@ def _add_file(arm: ArmTotals, path: Path, tool_names: frozenset[str]) -> None:
     arm.cache_creation_tokens += result.session_cache_creation_tokens or 0
     arm.cache_read_tokens += result.session_cache_read_tokens
     arm.output_tokens += result.session_output_tokens
+    for model, count in result.usage_by_model.items():
+        arm.models[model] = arm.models.get(model, 0) + count
     for call in result.calls:
         arm.tool_calls += 1
         arm.result_tokens += call.tokens
+        # Two independent tests: with `--tool Bash` a call is both.
         if call.name in tool_names:
             arm.focus_calls += 1
-        elif call.name == BASH_TOOL_NAME:
+        if call.name == BASH_TOOL_NAME:
             arm.bash_calls += 1
-        if call.model:
-            arm.models.add(call.model)
 
 
 def measure_arm(
@@ -128,12 +135,59 @@ def measure_arm(
     arm = ArmTotals(label=label)
     for session in sessions:
         arm.sessions += 1
+        before = arm.focus_calls
         _add_file(arm, session, tool_names)
         if include_subagents:
             for sub in subagent_files_for(session):
                 arm.subagent_files += 1
                 _add_file(arm, sub, tool_names)
+        arm.per_session.append((session, arm.focus_calls - before))
     return arm
+
+
+def _identity(path: Path) -> tuple[int, int] | None:
+    """(device, inode): the same file under any alias, symlink or hard link."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return (st.st_dev, st.st_ino)
+
+
+def input_files(sessions: Sequence[Path], *, include_subagents: bool) -> list[Path]:
+    """Every transcript a run of `measure_arm` would read, subagents included."""
+    files: list[Path] = []
+    for session in sessions:
+        files.append(session)
+        if include_subagents:
+            files.extend(subagent_files_for(session))
+    return files
+
+
+def check_inputs(files: Sequence[Path], out: Path | None) -> None:
+    """Refuse a transcript read twice, and an `--out` that would overwrite an input.
+
+    Passing one run three times would report `n=3` from one run; repeating one
+    of several skews the mean. Identity is by file, not by spelling, so a path
+    alias or a symlink is caught too.
+    """
+    seen: dict[tuple[int, int], Path] = {}
+    for path in files:
+        key = _identity(path)
+        if key is None:
+            continue  # missing files are refused, by name, when read
+        if key in seen:
+            raise LspRefused(
+                f"{path} is the same transcript as {seen[key]}. Each run must be "
+                "counted once, in one arm."
+            )
+        seen[key] = path
+    out_key = _identity(out) if out is not None else None
+    if out_key is not None and out_key in seen:
+        raise LspRefused(
+            f"--out {out} is the input transcript {seen[out_key]}; writing the "
+            "report there would destroy it."
+        )
 
 
 def check_arms(with_arm: ArmTotals, without_arm: ArmTotals, tool_label: str) -> None:
@@ -141,16 +195,19 @@ def check_arms(with_arm: ArmTotals, without_arm: ArmTotals, tool_label: str) -> 
     for arm in (with_arm, without_arm):
         if arm.sessions == 0:
             raise LspRefused(f"the {arm.label!r} arm has no sessions.")
-    if with_arm.focus_calls == 0:
+    # Each session on its own: an arm total would let one good run carry a bad one.
+    missed = [str(path) for path, calls in with_arm.per_session if calls == 0]
+    if missed:
         raise LspRefused(
-            f"the 'with' arm never called {tool_label}. Its sessions measure the "
-            "task without the tool, so the delta would be run-to-run noise. Check "
-            "that the plugin loaded (run `/plugin` or the protocol's turn 0)."
+            f"'with' session(s) never called {tool_label}: {', '.join(missed)}. Such a "
+            "run measures the task without the tool. Check that the plugin loaded, "
+            "then repeat that run."
         )
-    if without_arm.focus_calls > 0:
+    used = [f"{path} ({calls})" for path, calls in without_arm.per_session if calls > 0]
+    if used:
         raise LspRefused(
-            f"the 'without' arm called {tool_label} {without_arm.focus_calls} time(s). "
-            "Disable the tool for that arm (`--disallowedTools`) and re-run it."
+            f"'without' session(s) called {tool_label}: {', '.join(used)}. Disable the "
+            "tool for that arm (`--disallowedTools`) and repeat that run."
         )
 
 
@@ -219,14 +276,20 @@ def _caveats(with_arm: ArmTotals, without_arm: ArmTotals) -> list[str]:
             f"Fewer than {MIN_SESSIONS_FOR_CLAIM} sessions in an arm: this delta is "
             "one run against another and shows a direction, not a confirmed saving."
         )
-    if with_arm.models != without_arm.models:
+    mixed = len(with_arm.models) > 1 or len(without_arm.models) > 1
+    if mixed or set(with_arm.models) != set(without_arm.models):
         notes.append(
-            "Models differ between arms "
-            f"(with: {', '.join(sorted(with_arm.models)) or 'none'}; "
-            f"without: {', '.join(sorted(without_arm.models)) or 'none'}), "
+            "Models differ across billed responses "
+            f"(with: {_models_label(with_arm)}; without: {_models_label(without_arm)}), "
             "so part of the delta may be the model, not the tool."
         )
     return [f"- {note}" for note in notes]
+
+
+def _models_label(arm: ArmTotals) -> str:
+    """`model ×responses` pairs, most-billed first; '' (no model named) as unknown."""
+    ranked = sorted(arm.models.items(), key=lambda item: (-item[1], item[0]))
+    return ", ".join(f"{name or 'unknown'} ×{count}" for name, count in ranked) or "none"
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -260,6 +323,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     tool_label = ", ".join(tools)
     include = not args.exclude_subagents
     try:
+        check_inputs(
+            input_files(args.with_sessions + args.without_sessions, include_subagents=include),
+            args.out,
+        )
         with_arm = measure_arm("with", args.with_sessions, tool_names, include_subagents=include)
         without_arm = measure_arm(
             "without", args.without_sessions, tool_names, include_subagents=include
