@@ -531,6 +531,23 @@ and re-exports the public symbols historical imports expect.
   every failure. Registered in tracked `.claude/settings.json`. Terminal path
   raises `WorktreeProbeFailed` on verdict-bearing git failures rather than
   guessing SAFE/DIRTY.
+- **S44 — session A/B token comparison (with vs without one tool).**
+  `toolbench ab --with S.jsonl ... --without S.jsonl ... [--tool NAME]` prices a
+  whole task, not a single call: the same prompt run in fresh Claude Code
+  sessions with the tool available and with it disabled, diffed from the
+  transcripts. Per arm it sums, across session files plus their
+  `<uuid>/subagents/*.jsonl` (folded in unless `--exclude-subagents`), the S39/S43
+  per-response totals (input, cache creation, cache read, output; charged once per
+  API response) and the joined tool-result payload (`chars / 4`), and counts tool
+  calls, calls to the tool under test (`--tool`, exact match, default `LSP`) and
+  Bash calls. The report is per-session means with a signed with-minus-without
+  delta and percent. It is **refused** (exit 1, nothing written) when an arm is
+  empty, the "with" arm never called the tool, the "without" arm did, a file is
+  missing or not a native Claude transcript, or a file carries no `usage` (an
+  unmeasured session would count as zero and fake a saving). Caveats name the
+  subagent files folded in, an arm with fewer than 3 sessions (a direction, not a
+  confirmed saving), and a model mismatch between arms. Run sheet:
+  `protocols/tool-ab.md` (gopls `LSP` vs `rg` on mirrorball).
 
 ## Testing
 
