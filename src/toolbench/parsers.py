@@ -91,6 +91,8 @@ class _UsageTally:
     usage_messages: int = 0
     by_branch: dict[str, BranchUsage] = field(default_factory=dict)
     detached_by_cwd: dict[str, BranchUsage] = field(default_factory=dict)
+    # S44: billed responses per `message.model` ("" when absent).
+    by_model: dict[str, int] = field(default_factory=dict)
     # S43: billing keys already charged in this parse, so a response written as
     # several entries (S26) is charged once.
     charged: set[str] = field(default_factory=set)
@@ -149,6 +151,9 @@ def _account_usage(tally: _UsageTally, entry: dict[str, object], message: object
     if _already_charged(tally, entry, message):
         return
     tally.usage_messages += 1
+    model = message.get("model")
+    model_key = model if isinstance(model, str) else ""
+    tally.by_model[model_key] = tally.by_model.get(model_key, 0) + 1
     entry_read = _as_usage_int(usage.get("cache_read_input_tokens"))
     entry_creation = _as_usage_int(usage.get("cache_creation_input_tokens"))
     entry_input = _as_usage_int(usage.get("input_tokens"))
@@ -509,6 +514,7 @@ class ClaudeParser(TranscriptParser):
             session_usage_messages=tally.usage_messages,
             usage_by_branch=tally.by_branch,
             detached_usage_by_cwd=tally.detached_by_cwd,
+            usage_by_model=tally.by_model,
             turns=turns,
         )
 

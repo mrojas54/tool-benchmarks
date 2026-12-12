@@ -207,5 +207,9 @@ class ParseResult:
     # `usage_by_branch[DETACHED_BRANCH]`. Entries with no `cwd` bucket under "".
     detached_usage_by_cwd: dict[str, BranchUsage] = field(default_factory=dict)
     unjoinable: dict[str, int] = field(default_factory=dict)
+    # S44: billed API responses per `message.model` ("" when the response names
+    # none). Counted where usage is charged, so a tool-less final answer by a
+    # different model still shows up. Sums to `session_usage_messages`.
+    usage_by_model: dict[str, int] = field(default_factory=dict)
     # Populated only when ClaudeParser(track_turns=True); empty otherwise.
     turns: dict[str, TurnStats] = field(default_factory=dict)

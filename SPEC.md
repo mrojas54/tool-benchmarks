@@ -531,6 +531,32 @@ and re-exports the public symbols historical imports expect.
   every failure. Registered in tracked `.claude/settings.json`. Terminal path
   raises `WorktreeProbeFailed` on verdict-bearing git failures rather than
   guessing SAFE/DIRTY.
+- **S44 — session A/B token comparison (with vs without one tool).**
+  `toolbench lsp --with S.jsonl ... --without S.jsonl ... [--tool NAME]` prices a
+  whole task, not a single call: the same prompt run in fresh Claude Code
+  sessions with the tool available and with it disabled, diffed from the
+  transcripts. Per arm it sums, across session files plus their
+  `<uuid>/subagents/*.jsonl` (folded in unless `--exclude-subagents`), the S39/S43
+  per-response totals (input, cache creation, cache read, output; charged once per
+  API response) and the joined tool-result payload (`chars / 4`), and counts tool
+  calls, calls to the tool under test (`--tool`, exact match, default `LSP`) and
+  Bash calls. The report is per-session means with a signed with-minus-without
+  delta and percent. Bash calls are counted independently of `--tool`, so
+  `--tool Bash` shows both rows. It is **refused** (exit 1, nothing written) when
+  an arm is empty; when **any** "with" session never called the tool or **any**
+  "without" session did, each session checked on its own after its subagents
+  are folded in and named in the error (an arm total would let one good run
+  carry a fallback run and lift `n`); when one transcript is read twice, by file
+  identity (device + inode) across both arms, path aliases, symlinks and
+  auto-included subagents; when `--out` is the same file as any input; or when a
+  file is missing, not a native Claude transcript, or carries no `usage` (an
+  unmeasured session would count as zero and fake a saving). Models are counted
+  on billed responses where usage is charged (`ParseResult.usage_by_model`, which
+  sums to `session_usage_messages`), not on tool calls, so a tool-less final
+  answer by another model is seen; caveats name the subagent files folded in, an
+  arm with fewer than 3 sessions (a direction, not a confirmed saving), and mixed
+  models (more than one model in either arm, or different sets). Run sheet:
+  `protocols/lsp.md` (gopls `LSP` vs `rg` on mirrorball).
 
 ## Testing
 
