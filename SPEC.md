@@ -532,7 +532,7 @@ and re-exports the public symbols historical imports expect.
   raises `WorktreeProbeFailed` on verdict-bearing git failures rather than
   guessing SAFE/DIRTY.
 - **S44 — session A/B token comparison (with vs without one tool).**
-  `toolbench ab --with S.jsonl ... --without S.jsonl ... [--tool NAME]` prices a
+  `toolbench lsp --with S.jsonl ... --without S.jsonl ... [--tool NAME]` prices a
   whole task, not a single call: the same prompt run in fresh Claude Code
   sessions with the tool available and with it disabled, diffed from the
   transcripts. Per arm it sums, across session files plus their
@@ -547,7 +547,7 @@ and re-exports the public symbols historical imports expect.
   unmeasured session would count as zero and fake a saving). Caveats name the
   subagent files folded in, an arm with fewer than 3 sessions (a direction, not a
   confirmed saving), and a model mismatch between arms. Run sheet:
-  `protocols/tool-ab.md` (gopls `LSP` vs `rg` on mirrorball).
+  `protocols/lsp.md` (gopls `LSP` vs `rg` on mirrorball).
 
 ## Testing
 

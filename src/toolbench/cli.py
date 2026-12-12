@@ -1,8 +1,8 @@
 """Unified `toolbench` console entry point.
 
-`toolbench passive ...`, `toolbench probe ...`, `toolbench ab ...` and
+`toolbench passive ...`, `toolbench probe ...`, `toolbench lsp ...` and
 `toolbench worktrees ...` hand their remaining argv to the sub-CLIs
-(`toolbench.passive.main`, `toolbench.probe.main`, `toolbench.ab.main`,
+(`toolbench.passive.main`, `toolbench.probe.main`, `toolbench.lsp.main`,
 `toolbench.worktrees.main`) VERBATIM. The dispatcher
 parses nothing beyond the subcommand name: the sub-CLIs own their flags,
 including `--help`. argparse's REMAINDER is avoided on purpose -- it mishandles
@@ -30,7 +30,7 @@ Tool-benchmark harness.
 commands:
   passive   Passive tool-usage analyzer (delegates to toolbench.passive).
   probe     Active tool-vs-Bash probe comparison (delegates to toolbench.probe).
-  ab        Token A/B: the same task run with and without a tool (toolbench.ab).
+  lsp       Token use of a task run with vs without the LSP tool (toolbench.lsp).
   worktrees Linked git worktree inventory with a reclaim verdict per tree.
 
 Run `toolbench <command> --help` for that command's options.
@@ -69,10 +69,10 @@ def _operation(command: str, rest: list[str]) -> Callable[[], int] | None:
             return 0
 
         return run_probe
-    if command == "ab":
-        from toolbench import ab
+    if command == "lsp":
+        from toolbench import lsp
 
-        return lambda: ab.main(rest)
+        return lambda: lsp.main(rest)
     if command == "worktrees":
         from toolbench import worktrees
 

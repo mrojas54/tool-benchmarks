@@ -5,7 +5,7 @@ operator runs one prompt in two fresh Claude Code sessions -- one where the tool
 under test is available (the "with" arm) and one where it is not (the "without"
 arm) -- and the totals are diffed from the transcripts. The first user is the
 gopls LSP plugin on mirrorball: does `LSP` for cross-package Go lookups spend
-fewer tokens than `rg` for the same answers? See `protocols/tool-ab.md`.
+fewer tokens than `rg` for the same answers? See `protocols/lsp.md`.
 
 Every number comes from the transcripts' own `usage` records, charged once per
 API response (S43), plus the joined tool-result payload (`chars / 4`, the
@@ -29,13 +29,13 @@ from toolbench.parsers import ClaudeParser
 from toolbench.probe import BASH_TOOL_NAME
 
 DEFAULT_TOOL = "LSP"
-DEFAULT_OUT = Path("reports/tool-ab-comparison.md")
+DEFAULT_OUT = Path("reports/lsp-comparison.md")
 # Below this many sessions per arm, a delta is one run against one run: it can
 # show a direction, not a confirmed saving (run-to-run variance is unmeasured).
 MIN_SESSIONS_FOR_CLAIM = 3
 
 
-class ABRefused(RuntimeError):
+class LspRefused(RuntimeError):
     """Raised when the two arms cannot be compared honestly (S44)."""
 
 
@@ -81,14 +81,14 @@ def subagent_files_for(session: Path) -> list[Path]:
 
 def _add_file(arm: ArmTotals, path: Path, tool_names: frozenset[str]) -> None:
     if not path.is_file():
-        raise ABRefused(f"{path}: no such session file.")
+        raise LspRefused(f"{path}: no such session file.")
     with path.open(encoding="utf-8") as handle:
         try:
             parser, replayed = detect_parser(handle)
         except UnknownSchema as exc:
-            raise ABRefused(f"{path}: {exc}") from exc
+            raise LspRefused(f"{path}: {exc}") from exc
         if parser.schema_tag != ClaudeParser.schema_tag:
-            raise ABRefused(
+            raise LspRefused(
                 f"{path}: not a native Claude Code transcript "
                 f"(detected {parser.schema_tag!r}); the A/B reads per-response usage, "
                 "which only Claude transcripts carry."
@@ -97,7 +97,7 @@ def _add_file(arm: ArmTotals, path: Path, tool_names: frozenset[str]) -> None:
             replayed, agent="claude-code", source="raw", project=path.parent.name
         )
     if result.session_cache_read_tokens is None:
-        raise ABRefused(
+        raise LspRefused(
             f"{path}: no message carries usage, so this session is unmeasured. "
             "An unmeasured session would count as zero tokens and fake a saving."
         )
@@ -140,15 +140,15 @@ def check_arms(with_arm: ArmTotals, without_arm: ArmTotals, tool_label: str) -> 
     """Refuse a comparison that would measure something other than the tool."""
     for arm in (with_arm, without_arm):
         if arm.sessions == 0:
-            raise ABRefused(f"the {arm.label!r} arm has no sessions.")
+            raise LspRefused(f"the {arm.label!r} arm has no sessions.")
     if with_arm.focus_calls == 0:
-        raise ABRefused(
+        raise LspRefused(
             f"the 'with' arm never called {tool_label}. Its sessions measure the "
             "task without the tool, so the delta would be run-to-run noise. Check "
             "that the plugin loaded (run `/plugin` or the protocol's turn 0)."
         )
     if without_arm.focus_calls > 0:
-        raise ABRefused(
+        raise LspRefused(
             f"the 'without' arm called {tool_label} {without_arm.focus_calls} time(s). "
             "Disable the tool for that arm (`--disallowedTools`) and re-run it."
         )
@@ -190,7 +190,7 @@ def render_report(
         ("Bash calls", with_arm.bash_calls, without_arm.bash_calls),
     ]
     lines = [
-        "# Tool A/B token comparison (S44)",
+        "# LSP token comparison (S44)",
         "",
         f"Tool under test: {tool_label}. Values are per-session means; "
         "delta is with minus without, so a negative delta means the tool used fewer.",
@@ -231,7 +231,7 @@ def _caveats(with_arm: ArmTotals, without_arm: ArmTotals) -> list[str]:
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="toolbench ab",
+        prog="toolbench lsp",
         description="Compare token use for the same task run with and without a tool (S44).",
     )
     parser.add_argument(
@@ -265,8 +265,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             "without", args.without_sessions, tool_names, include_subagents=include
         )
         check_arms(with_arm, without_arm, tool_label)
-    except ABRefused as exc:
-        print(f"toolbench ab: refused: {exc}", file=sys.stderr)
+    except LspRefused as exc:
+        print(f"toolbench lsp: refused: {exc}", file=sys.stderr)
         return 1
     # Render before touching the filesystem so a refused report leaves no trace.
     report = render_report(with_arm, without_arm, tools)

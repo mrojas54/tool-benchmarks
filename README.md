@@ -320,16 +320,16 @@ Selected defects are also packaged as Harbor tasks — see
 [`benchmarks/harbor/toolbench-complex/README.md`](benchmarks/harbor/toolbench-complex/README.md)
 (WIDS D2 build canary; oracle/agent grading not verified yet).
 
-## Tool A/B token comparison (S44)
+## LSP token comparison (S44)
 
-The probes price one call. `toolbench ab` prices a whole task: run the same
+The probes price one call. `toolbench lsp` prices a whole task: run the same
 prompt in fresh Claude Code sessions with a tool available and with it disabled,
 then diff the transcripts.
 
 ```sh
-uv run toolbench ab --with W1.jsonl --with W2.jsonl --with W3.jsonl \
+uv run toolbench lsp --with W1.jsonl --with W2.jsonl --with W3.jsonl \
   --without O1.jsonl --without O2.jsonl --without O3.jsonl \
-  --tool LSP --out reports/tool-ab-comparison.md
+  --tool LSP --out reports/lsp-comparison.md
 ```
 
 Each row is a per-session mean (input, cache creation, cache read, output, their
@@ -341,7 +341,7 @@ refused, with nothing written, when the "with" arm never called the tool, the
 "without" arm did, an arm is empty, or a file is missing, not a Claude
 transcript, or has no `usage`. Fewer than 3 sessions per arm and a model
 mismatch are named under the table. The operator run sheet, with the gopls
-`LSP`-vs-`rg` task on mirrorball, is [`protocols/tool-ab.md`](protocols/tool-ab.md).
+`LSP`-vs-`rg` task on mirrorball, is [`protocols/lsp.md`](protocols/lsp.md).
 
 ## Worktree reclaim reporter
 
@@ -461,7 +461,7 @@ Source-of-truth documents:
   arm matching (S17), isolability (S26), and the seeded `#8376` baseline table.
 - [`protocols/probe-run-sheet.md`](protocols/probe-run-sheet.md) — executable
   ten-turn operator run sheet for scoring a fresh probe session.
-- [`protocols/tool-ab.md`](protocols/tool-ab.md) — run sheet for the S44
+- [`protocols/lsp.md`](protocols/lsp.md) — run sheet for the S44
   session A/B (gopls `LSP` vs `rg` on mirrorball).
 - [`docs/superpowers/specs/2026-07-12-complex-debug-probe-design.md`](docs/superpowers/specs/2026-07-12-complex-debug-probe-design.md)
   — locate-then-fix complex probe (library shipped; no CLI yet).

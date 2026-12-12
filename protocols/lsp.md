@@ -1,8 +1,8 @@
-# Tool A/B run sheet — gopls LSP vs `rg` on mirrorball (S44)
+# LSP token run sheet — gopls LSP vs `rg` on mirrorball (S44)
 
 This measures what one tool saves on a whole task, not on one call. You run the
 same prompt in fresh Claude Code sessions, some with the tool and some without,
-then score the transcripts with `toolbench ab`. The first use is the gopls-lsp
+then score the transcripts with `toolbench lsp`. The first use is the gopls-lsp
 plugin (Claude Code's `LSP` tool) on mirrorball's Go code; the task below is the
 one from the "Test the gopls LSP plugin on mirrorball" session (2026-12-12),
 which confirmed every LSP answer against `rg`. That session showed the answers
@@ -10,7 +10,7 @@ are right. This run asks what they cost.
 
 The context panel in the desktop app (Messages, MCP tools, and so on) is a
 snapshot of the window, not of what the task spent. Do not use it as the
-measurement. `toolbench ab` reads every billed API response in the transcript.
+measurement. `toolbench lsp` reads every billed API response in the transcript.
 
 ## Setup (both arms)
 
@@ -33,7 +33,7 @@ measurement. `toolbench ab` reads every billed API response in the transcript.
 | with | `claude` with the gopls-lsp plugin enabled. Turn 1 of the prompt loads `LSP` via ToolSearch. |
 | without | `claude --disallowedTools LSP`. The prompt is the same; the model answers with `rg` and `Read`. |
 
-`toolbench ab` refuses the comparison if a "with" session never called `LSP` (the
+`toolbench lsp` refuses the comparison if a "with" session never called `LSP` (the
 plugin did not load) or a "without" session did (the tool was not disabled).
 
 ## The prompt (paste exactly, both arms)
@@ -82,10 +82,10 @@ folded in automatically; pass `--exclude-subagents` to leave them out.
 ## Score
 
 ```sh
-uv run --project ~/tool-benchmarks toolbench ab \
+uv run --project ~/tool-benchmarks toolbench lsp \
   --with    <with-1>.jsonl    --with    <with-2>.jsonl    --with    <with-3>.jsonl \
   --without <without-1>.jsonl --without <without-2>.jsonl --without <without-3>.jsonl \
-  --out reports/gopls-mirrorball-ab.md
+  --out reports/gopls-mirrorball-lsp.md
 ```
 
 `--tool` defaults to `LSP`. For another tool, name it exactly as the transcript

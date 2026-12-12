@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from toolbench import ab, cli
+from toolbench import cli, lsp
 
 
 def _response(
@@ -96,7 +96,7 @@ TOOLS = frozenset({"LSP"})
 
 
 def test_arm_sums_usage_once_per_response_and_counts_calls(tmp_path: Path) -> None:
-    arm = ab.measure_arm("with", [_with_session(tmp_path / "w.jsonl")], TOOLS)
+    arm = lsp.measure_arm("with", [_with_session(tmp_path / "w.jsonl")], TOOLS)
     # r1 is split over two entries repeating one usage: charged once (S43).
     assert arm.responses == 2
     assert (arm.input_tokens, arm.cache_creation_tokens) == (15, 1200)
@@ -110,18 +110,18 @@ def test_arm_sums_usage_once_per_response_and_counts_calls(tmp_path: Path) -> No
 def test_subagent_transcripts_are_folded_in_unless_excluded(tmp_path: Path) -> None:
     session = _with_session(tmp_path / "abc.jsonl")
     _without_session(tmp_path / "abc" / "subagents" / "agent-1.jsonl")
-    folded = ab.measure_arm("with", [session], TOOLS)
-    bare = ab.measure_arm("with", [session], TOOLS, include_subagents=False)
+    folded = lsp.measure_arm("with", [session], TOOLS)
+    bare = lsp.measure_arm("with", [session], TOOLS, include_subagents=False)
     assert folded.subagent_files == 1 and bare.subagent_files == 0
     assert folded.responses == bare.responses + 3
     assert folded.bash_calls == 2
 
 
 def test_report_shows_per_session_means_and_signed_delta(tmp_path: Path) -> None:
-    w = ab.measure_arm("with", [_with_session(tmp_path / "w.jsonl")], TOOLS)
-    wo = ab.measure_arm("without", [_without_session(tmp_path / "wo.jsonl")], TOOLS)
-    ab.check_arms(w, wo, "LSP")
-    report = ab.render_report(w, wo, ["LSP"])
+    w = lsp.measure_arm("with", [_with_session(tmp_path / "w.jsonl")], TOOLS)
+    wo = lsp.measure_arm("without", [_without_session(tmp_path / "wo.jsonl")], TOOLS)
+    lsp.check_arms(w, wo, "LSP")
+    report = lsp.render_report(w, wo, ["LSP"])
     assert "| with (n=1) | without (n=1) |" in report
     # with total 12,305; without total 26,900 -> -14,595, -54.3%.
     assert "| 12,305 | 26,900 | -14,595 | -54.3% |" in report
@@ -132,44 +132,44 @@ def test_report_shows_per_session_means_and_signed_delta(tmp_path: Path) -> None
 
 def test_means_divide_by_session_count(tmp_path: Path) -> None:
     sessions = [_with_session(tmp_path / f"w{i}.jsonl") for i in range(3)]
-    w = ab.measure_arm("with", sessions, TOOLS)
+    w = lsp.measure_arm("with", sessions, TOOLS)
     wo_sessions = [_without_session(tmp_path / f"wo{i}.jsonl") for i in range(3)]
-    wo = ab.measure_arm("without", wo_sessions, TOOLS)
-    report = ab.render_report(w, wo, ["LSP"])
+    wo = lsp.measure_arm("without", wo_sessions, TOOLS)
+    report = lsp.render_report(w, wo, ["LSP"])
     assert "| 12,305 | 26,900 | -14,595 | -54.3% |" in report
     assert "not a confirmed saving" not in report
 
 
 def test_model_mismatch_is_named(tmp_path: Path) -> None:
-    w = ab.measure_arm("with", [_with_session(tmp_path / "w.jsonl")], TOOLS)
+    w = lsp.measure_arm("with", [_with_session(tmp_path / "w.jsonl")], TOOLS)
     other = _write(
         tmp_path / "wo.jsonl",
         _response("r1", "t1", "Bash", {"command": "rg x"}, "z", usage=_usage(1, 1, 1, 1),
                   model="claude-sonnet-5-5"),
     )
-    wo = ab.measure_arm("without", [other], TOOLS)
-    assert "Models differ between arms" in ab.render_report(w, wo, ["LSP"])
+    wo = lsp.measure_arm("without", [other], TOOLS)
+    assert "Models differ between arms" in lsp.render_report(w, wo, ["LSP"])
 
 
 def test_with_arm_that_never_called_the_tool_is_refused(tmp_path: Path) -> None:
-    w = ab.measure_arm("with", [_without_session(tmp_path / "w.jsonl")], TOOLS)
-    wo = ab.measure_arm("without", [_without_session(tmp_path / "wo.jsonl")], TOOLS)
-    with pytest.raises(ab.ABRefused, match="never called LSP"):
-        ab.check_arms(w, wo, "LSP")
+    w = lsp.measure_arm("with", [_without_session(tmp_path / "w.jsonl")], TOOLS)
+    wo = lsp.measure_arm("without", [_without_session(tmp_path / "wo.jsonl")], TOOLS)
+    with pytest.raises(lsp.LspRefused, match="never called LSP"):
+        lsp.check_arms(w, wo, "LSP")
 
 
 def test_without_arm_that_called_the_tool_is_refused(tmp_path: Path) -> None:
-    w = ab.measure_arm("with", [_with_session(tmp_path / "w.jsonl")], TOOLS)
-    wo = ab.measure_arm("without", [_with_session(tmp_path / "wo.jsonl")], TOOLS)
-    with pytest.raises(ab.ABRefused, match="'without' arm called LSP 1 time"):
-        ab.check_arms(w, wo, "LSP")
+    w = lsp.measure_arm("with", [_with_session(tmp_path / "w.jsonl")], TOOLS)
+    wo = lsp.measure_arm("without", [_with_session(tmp_path / "wo.jsonl")], TOOLS)
+    with pytest.raises(lsp.LspRefused, match="'without' arm called LSP 1 time"):
+        lsp.check_arms(w, wo, "LSP")
 
 
 def test_empty_arm_is_refused(tmp_path: Path) -> None:
-    w = ab.measure_arm("with", [_with_session(tmp_path / "w.jsonl")], TOOLS)
-    wo = ab.measure_arm("without", [], TOOLS)
-    with pytest.raises(ab.ABRefused, match="'without' arm has no sessions"):
-        ab.check_arms(w, wo, "LSP")
+    w = lsp.measure_arm("with", [_with_session(tmp_path / "w.jsonl")], TOOLS)
+    wo = lsp.measure_arm("without", [], TOOLS)
+    with pytest.raises(lsp.LspRefused, match="'without' arm has no sessions"):
+        lsp.check_arms(w, wo, "LSP")
 
 
 def test_unmeasured_session_is_refused_not_counted_as_zero(tmp_path: Path) -> None:
@@ -177,16 +177,16 @@ def test_unmeasured_session_is_refused_not_counted_as_zero(tmp_path: Path) -> No
         tmp_path / "w.jsonl",
         _response("r1", "t1", "LSP", {"operation": "hover"}, "x", usage=None),
     )
-    with pytest.raises(ab.ABRefused, match="unmeasured"):
-        ab.measure_arm("with", [path], TOOLS)
+    with pytest.raises(lsp.LspRefused, match="unmeasured"):
+        lsp.measure_arm("with", [path], TOOLS)
 
 
 def test_missing_and_non_claude_files_are_refused(tmp_path: Path) -> None:
-    with pytest.raises(ab.ABRefused, match="no such session file"):
-        ab.measure_arm("with", [tmp_path / "nope.jsonl"], TOOLS)
+    with pytest.raises(lsp.LspRefused, match="no such session file"):
+        lsp.measure_arm("with", [tmp_path / "nope.jsonl"], TOOLS)
     codex = Path(__file__).parent / "fixtures" / "schema_codex.jsonl"
-    with pytest.raises(ab.ABRefused, match="not a native Claude Code transcript"):
-        ab.measure_arm("with", [codex], TOOLS)
+    with pytest.raises(lsp.LspRefused, match="not a native Claude Code transcript"):
+        lsp.measure_arm("with", [codex], TOOLS)
 
 
 def test_cli_writes_report_and_refusal_writes_nothing(
@@ -194,12 +194,12 @@ def test_cli_writes_report_and_refusal_writes_nothing(
 ) -> None:
     w = _with_session(tmp_path / "w.jsonl")
     wo = _without_session(tmp_path / "wo.jsonl")
-    out = tmp_path / "reports" / "ab.md"
-    assert cli.main(["ab", "--with", str(w), "--without", str(wo), "--out", str(out)]) == 0
-    assert "Tool A/B token comparison (S44)" in out.read_text(encoding="utf-8")
+    out = tmp_path / "reports" / "lsp.md"
+    assert cli.main(["lsp", "--with", str(w), "--without", str(wo), "--out", str(out)]) == 0
+    assert "LSP token comparison (S44)" in out.read_text(encoding="utf-8")
 
     refused = tmp_path / "refused.md"
-    code = cli.main(["ab", "--with", str(wo), "--without", str(wo), "--out", str(refused)])
+    code = cli.main(["lsp", "--with", str(wo), "--without", str(wo), "--out", str(refused)])
     assert code == 1
     assert not refused.exists()
     assert "refused" in capsys.readouterr().err
@@ -212,8 +212,8 @@ def test_cli_tool_flag_overrides_default(tmp_path: Path) -> None:
                   usage=_usage(1, 1, 1, 1)),
     )
     wo = _without_session(tmp_path / "wo.jsonl")
-    out = tmp_path / "ab.md"
-    code = ab.main(["--with", str(w), "--without", str(wo),
+    out = tmp_path / "lsp.md"
+    code = lsp.main(["--with", str(w), "--without", str(wo),
                     "--tool", "mcp__gopls__references", "--out", str(out)])
     assert code == 0
     assert "`mcp__gopls__references` calls | 1 | 0" in out.read_text(encoding="utf-8")

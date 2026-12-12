@@ -92,9 +92,9 @@ hermetic test suite plus strict gate as end-to-end coverage. README and
   use `--allow-seeded` only for a baseline-only table. Fixtures are valid smoke
   inputs. Hermes `--format trace` is not turn-isolable; use native Claude
   transcripts for probes.
-- `toolbench ab` (S44) compares whole sessions with vs without a tool; it
+- `toolbench lsp` (S44) compares whole sessions with vs without a tool; it
   refuses a "with" arm that never called the tool and a "without" arm that
-  did. Run sheet: `protocols/tool-ab.md`.
+  did. Run sheet: `protocols/lsp.md`.
 - `--run-manifest <run.json>` belongs to `toolbench.passive`. Outside the
   checkout, invoke the installed console script with
   `uv run --project ~/tool-benchmarks toolbench passive --run-manifest run.json`.
