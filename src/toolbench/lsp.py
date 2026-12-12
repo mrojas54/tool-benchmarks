@@ -182,12 +182,17 @@ def check_inputs(files: Sequence[Path], out: Path | None) -> None:
                 "counted once, in one arm."
             )
         seen[key] = path
-    out_key = _identity(out) if out is not None else None
-    if out_key is not None and out_key in seen:
-        raise LspRefused(
-            f"--out {out} is the input transcript {seen[out_key]}; writing the "
-            "report there would destroy it."
-        )
+    if out is None:
+        return
+    # `reports/../w.jsonl` has no identity while `reports/` is missing; its
+    # lexically resolved form does. `main` checks again after `mkdir`.
+    for candidate in (out, out.resolve()):
+        out_key = _identity(candidate)
+        if out_key is not None and out_key in seen:
+            raise LspRefused(
+                f"--out {out} is the input transcript {seen[out_key]}; writing the "
+                "report there would destroy it."
+            )
 
 
 def check_arms(with_arm: ArmTotals, without_arm: ArmTotals, tool_label: str) -> None:
@@ -322,11 +327,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     tool_names = frozenset(tools)
     tool_label = ", ".join(tools)
     include = not args.exclude_subagents
+    files = input_files(args.with_sessions + args.without_sessions, include_subagents=include)
     try:
-        check_inputs(
-            input_files(args.with_sessions + args.without_sessions, include_subagents=include),
-            args.out,
-        )
+        check_inputs(files, args.out)
         with_arm = measure_arm("with", args.with_sessions, tool_names, include_subagents=include)
         without_arm = measure_arm(
             "without", args.without_sessions, tool_names, include_subagents=include
@@ -338,6 +341,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     # Render before touching the filesystem so a refused report leaves no trace.
     report = render_report(with_arm, without_arm, tools)
     args.out.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        # Authoritative: only now does every component of `--out` exist to stat.
+        check_inputs(files, args.out)
+    except LspRefused as exc:
+        print(f"toolbench lsp: refused: {exc}", file=sys.stderr)
+        return 1
     args.out.write_text(report, encoding="utf-8")
     print(report)
     return 0

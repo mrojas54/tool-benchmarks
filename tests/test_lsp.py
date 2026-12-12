@@ -326,3 +326,34 @@ def test_mixed_models_flagged_even_when_both_arms_share_the_set(tmp_path: Path) 
 
 def _read_entries(path: Path) -> list[dict[str, object]]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+
+
+def test_out_through_a_missing_directory_cannot_overwrite_an_input(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    w = _with_session(tmp_path / "with.jsonl")
+    _without_session(tmp_path / "without.jsonl")
+    before = w.read_bytes()
+    assert not (tmp_path / "reports").exists()
+    code = lsp.main(["--with", "with.jsonl", "--without", "without.jsonl",
+                     "--out", "reports/../with.jsonl"])
+    assert code == 1
+    assert w.read_bytes() == before
+
+
+def test_out_is_rechecked_after_its_directory_is_created(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Defeat the pre-mkdir lexical check, so only the post-mkdir recheck stands.
+    monkeypatch.chdir(tmp_path)
+    w = _with_session(tmp_path / "with.jsonl")
+    _without_session(tmp_path / "without.jsonl")
+    before = w.read_bytes()
+    real_resolve = Path.resolve
+    monkeypatch.setattr(Path, "resolve", lambda self, strict=False: self)
+    code = lsp.main(["--with", "with.jsonl", "--without", "without.jsonl",
+                     "--out", "reports/../with.jsonl"])
+    monkeypatch.setattr(Path, "resolve", real_resolve)
+    assert code == 1
+    assert w.read_bytes() == before
