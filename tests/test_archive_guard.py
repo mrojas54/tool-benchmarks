@@ -1,5 +1,6 @@
 """Exercise the test guard against a simulated archive."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -23,6 +24,20 @@ def test_guard_blocks_raw_discovery_below_archive(archive: Path) -> None:
     project.mkdir()
     with pytest.raises(AssertionError, match="live session archive"):
         main(["--index-source", "raw", "--raw-root", str(project)], runner=FakeRunner([]))
+
+
+def test_guard_blocks_archive_parent_even_when_limit_selects_only_fixture(archive: Path) -> None:
+    root = archive.parent
+    # The fixture sorts first. The census still walks both directories before loading it.
+    fixture = root / "aaa" / "fixture.jsonl"
+    session = archive / "project" / "session.jsonl"
+    for path in (fixture, session):
+        path.parent.mkdir()
+        path.write_text(json.dumps({"sessionId": path.stem}) + "\n", encoding="utf-8")
+
+    args = ["--index-source", "raw", "--raw-root", str(root), "--limit", "1"]
+    with pytest.raises(AssertionError, match="live session archive"):
+        main(args, runner=FakeRunner([]))
 
 
 @pytest.mark.parametrize("via_symlink", [False, True], ids=["absolute", "symlink"])
