@@ -2,13 +2,14 @@
 
 import json
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
 from tests.fakes import FakeRunner
 from toolbench.freeze import write_manifest
 from toolbench.passive import main
-from toolbench.sources import SessionRef
+from toolbench.sources import SessionRef, iter_session_files
 
 
 @pytest.fixture
@@ -38,6 +39,20 @@ def test_guard_blocks_archive_parent_even_when_limit_selects_only_fixture(archiv
     args = ["--index-source", "raw", "--raw-root", str(root), "--limit", "1"]
     with pytest.raises(AssertionError, match="live session archive"):
         main(args, runner=FakeRunner([]))
+
+
+def test_guard_allows_expanding_parent_but_blocks_walk_before_glob(
+    archive: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOME", str(archive.parent))
+    assert Path("~").expanduser() == archive.parent
+
+    with (
+        patch.object(Path, "rglob") as walk,
+        pytest.raises(AssertionError, match="live session archive"),
+    ):
+        list(iter_session_files(root="~"))
+    walk.assert_not_called()
 
 
 @pytest.mark.parametrize("via_symlink", [False, True], ids=["absolute", "symlink"])
