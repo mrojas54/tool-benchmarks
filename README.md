@@ -103,9 +103,8 @@ rather than silently absent (S38 / TB-24).
   `pick_adapter(ref).parse(ref)`.
 - **`parsers.py`** — one class per schema. `ClaudeParser` joins each assistant
   `tool_use` block to its result by id, stamps inefficiency tags at emit
-  (CQ 3.1), and sums session-grain cache read/creation (S39), charging each API
-  response's `usage` once even though Claude Code repeats it on every
-  content-block entry (S43). Usage and turn
+  (CQ 3.1), and sums session cache reads and creation (S39). It deduplicates
+  repeated usage by response ID when available (S43). Usage and turn
   accounting live in module-level `_account_usage` / `_track_turn` (local
   `_UsageTally`, no instance state on `parse`). Optional `keep_raw_input` /
   `track_turns` (CQ 7.1) let probe reuse this pass instead of a second
@@ -405,8 +404,8 @@ folded into the per-call `cache_assisted` column), the codex schema
 TB-23), corpus fingerprint + `--freeze` (**S36–S37** / TB-22), unjoinable
 records (**S38** / TB-24), Claude session-grain cache read+creation
 (**S39** / TB-26), and per-run cache-token grouping via `--run-manifest`,
-entry-grain by `gitBranch` (**S40** / TB-27); both count each Claude API
-response once, not once per transcript entry (**S43**). Follow-ons name the
+entry-grain by `gitBranch` (**S40** / TB-27). Both deduplicate Claude usage
+when a response ID is available (**S43**). Follow-ons name the
 detached-HEAD attribution blind spot (**TB-28**) and make
 `--exclude-subagents` match the real nested
 `<project>/<session-uuid>/subagents/` layout (**TB-29**). AgentsView hang
@@ -492,9 +491,9 @@ Three source adapters. The first two are selected per-session by
   (`$HERMES_HOME` overrides). `agentsview session export` returns `rc=0` and
   streams the whole 37 MB default-profile database for every hermes session
   instead of that session's transcript, so hermes contributed zero tool calls
-  until this adapter landed (TB-11). Per-call usage is absent by schema; when
-  the session row carries `cache_read_tokens`, that appears as an Agent
-  Breakdown caveat only (S32).
+  until this adapter landed (TB-11). Hermes records `cache_read_tokens` per
+  session. Those reads contribute to the Agent Breakdown and the Summary
+  cache total (S32).
 
 A fourth path is content-detected, not selected by `--index-source`:
 `hermes sessions export --format trace` JSONL is claimed by
@@ -853,13 +852,20 @@ measurable and zero hits), `n/a` (usage unavailable for every call in the
 bucket — e.g. hermes SQLite or hermes-trace), `n/a*` (mixed). Neither
 `n/a` form is a measured zero.
 
-When Hermes sessions carry session-row `cache_read_tokens`, the Agent
-Breakdown adds a caveat line such as `M of N sessions carry session-grain
-cache_read_tokens > 0` (S32). Claude sessions contribute the Summary line
-`Session-grain cache tokens: read=… creation=… (… measured sessions; S39
-caveat, not ranked)` — read and creation together, because a prefix-sharing
-change can trade one for the other while `TOTAL_BILLED` stays flat. Neither
-signal is ever divided into a per-call rate or mixed into `cache_assisted`.
+The Summary line `Session-grain cache tokens` combines Claude cache reads
+and creation with reads from Hermes session rows. Compare `read` and
+`creation` together because a change can shift tokens between them while
+the total stays flat. Tool tables estimate tokens from character counts
+and keep `cache_assisted` separate from these session totals.
+
+The **Usage accounting (S43)** note appears when a session contains Claude
+usage. Within each session, the parser keeps the first usage record for
+each `requestId`, falling back to `message.id`. Entries without either ID
+count separately. The same rule applies to Claude usage in run totals.
+
+Some reports already used this rule before the note was added. If a
+report lacks the note, check the revision that generated it before
+comparing totals.
 
 With `--run-manifest`, the Summary also emits a **Run cache tokens** block
 (S40 caveat, never ranked):

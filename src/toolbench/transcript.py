@@ -172,14 +172,10 @@ class ParseResult:
     `usage.cache_creation_input_tokens`. ClaudeParser stamps both together;
     hermes leaves creation as `None` (no session-grain creation column).
 
-    All Claude sums charge each API response once (S43): Claude Code repeats one
-    response's `usage` on every content-block entry, keyed by `requestId` (else
-    `message.id`), so `session_usage_messages` counts responses, not entries.
-
-    `session_input_tokens` / `session_output_tokens` / `session_usage_messages`
-    are the companion per-response totals ClaudeParser accumulates in the same
-    pass so the cache-token benchmark CLI can façade over ParseResult without a
-    second JSONL interpreter (CQ 1.2).
+    `session_usage_messages` counts the usage records ClaudeParser included in
+    the cache, input and output totals. Within a session it keeps the first
+    record per `requestId`, falling back to `message.id` (S43). Entries without
+    either ID count separately.
 
     `unjoinable` (S38, TB-24) is a third bucket alongside joined `calls` and
     `malformed` lines: tool records a parser RECOGNIZED as real calls but
