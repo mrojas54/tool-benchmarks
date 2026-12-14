@@ -7,6 +7,7 @@ from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
 
+from toolbench.parsers import USAGE_ACCOUNTING_NOTE
 from toolbench.reducer import OVERSIZED_OUTPUT_TOKENS, AgentStats, Reducer, RunStats
 from toolbench.run_manifest import RunManifest
 from toolbench.sources import AgentCensus, SkipReason, SkipRecord
@@ -870,6 +871,7 @@ def _render_summary(
     timeout_note = _agentsview_timeout_note(agentsview_timeout, skips)
     if timeout_note:
         out.append(timeout_note)
+    out.append(f"- {USAGE_ACCOUNTING_NOTE}")
     out.append("- Note: --since is file-mtime based.")
     if since_note:
         out.append(f"- --since value used: {since_note}")

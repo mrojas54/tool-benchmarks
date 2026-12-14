@@ -1023,6 +1023,19 @@ def main(
     if freeze is None:
         return 1
 
+    # Read before discovery: a bad manifest is a hard stop (S23), and checking it
+    # after `_resolve_corpus` made the operator wait through a full archive scan
+    # to learn the file was malformed.
+    run: RunManifest | None = None
+    if args.run_manifest is not None:
+        try:
+            run = read_run_manifest(args.run_manifest)
+        except (MalformedRunManifest, OSError) as exc:
+            # Silently scanning without a run would print a corpus report the
+            # operator would read as a run report.
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+
     # An EXPLICITLY injected runner is never wrapped: `--agentsview-timeout`
     # configures the default, it does not override the seam. Every test in this
     # suite injects one, and wrapping those would quietly change what they exercise.
@@ -1073,17 +1086,7 @@ def main(
     # number of a's sessions `--limit` never pulled: both sides observed, neither inferred.
     sampled_by_agent = Counter(ref.agent for ref in refs)
 
-    run: RunManifest | None = None
-    if args.run_manifest is not None:
-        try:
-            run = read_run_manifest(args.run_manifest)
-        except (MalformedRunManifest, OSError) as exc:
-            # S23: a bad manifest is a hard stop -- silently scanning without a run
-            # would print a corpus report the operator would read as a run report.
-            print(f"error: {exc}", file=sys.stderr)
-            return 1
-
-    scan = _scan_refs(refs, runner=runner, run=run, args=args, skips=skips)
+    scan =_scan_refs(refs, runner=runner, run=run, args=args, skips=skips)
 
     # Zero joined calls is NOT the same as zero sessions matched: a narrow
     # `--date-from`/`--date-to` window can scan sessions whose tool calls all fall

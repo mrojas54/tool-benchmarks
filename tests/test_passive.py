@@ -752,17 +752,23 @@ class NonUtf8SessionTests(unittest.TestCase):
         self.assertIn("bad-session", report)
 
 class RunManifestMainTests(unittest.TestCase):
+    # An empty root and a runner with no scripted responses: the manifest is read
+    # before discovery, so neither may be touched. `FakeRunner([])` raises on any
+    # call, and `runner.calls` proves no discovery ran.
+
     def test_malformed_run_manifest_exits_1_with_a_clear_message(self) -> None:
         """The ticket originally pointed --run-manifest at agents.md (markdown).
         Feeding one in must fail clearly, not with a stack trace."""
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / "agents.md"
             path.write_text("# Agents\n\n| Role | Ticket |\n", encoding="utf-8")
+            runner = FakeRunner([])
             err = io.StringIO()
             with redirect_stderr(err), redirect_stdout(io.StringIO()):
-                code = main(["--run-manifest", str(path)])
+                code = main(["--run-manifest", str(path)], runner=runner, root=tmp)
             self.assertEqual(code, 1)
             self.assertIn("not valid JSON", err.getvalue())
+            self.assertEqual(runner.calls, [])
 
     def test_non_utf8_run_manifest_exits_1_with_a_clear_message(self) -> None:
         """UnicodeDecodeError subclasses ValueError, not OSError -- it must not
@@ -770,11 +776,30 @@ class RunManifestMainTests(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / "run.json"
             path.write_bytes(b"\xff\xfe\x00invalid")
+            runner = FakeRunner([])
             err = io.StringIO()
             with redirect_stderr(err), redirect_stdout(io.StringIO()):
-                code = main(["--run-manifest", str(path)])
+                code = main(["--run-manifest", str(path)], runner=runner, root=tmp)
             self.assertEqual(code, 1)
             self.assertIn("not valid UTF-8", err.getvalue())
+            self.assertEqual(runner.calls, [])
+
+    def test_bad_manifest_fails_before_discovery_with_default_seams(self) -> None:
+        """No injected runner or root: the manifest error must still come first,
+        so an operator never waits through a full archive scan to see it."""
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.json"
+            path.write_text("not json\n", encoding="utf-8")
+            err = io.StringIO()
+            with (
+                unittest.mock.patch("toolbench.passive._resolve_corpus") as resolve,
+                redirect_stderr(err),
+                redirect_stdout(io.StringIO()),
+            ):
+                code = main(["--run-manifest", str(path)])
+            self.assertEqual(code, 1)
+            self.assertIn("not valid JSON", err.getvalue())
+            resolve.assert_not_called()
 
 
 class FreezeManifestMainTests(unittest.TestCase):
