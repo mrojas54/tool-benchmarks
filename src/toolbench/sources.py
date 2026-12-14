@@ -244,13 +244,18 @@ def _run_agentsview(
         ) from exc
 
 
+def _raw_scan_root(root: str) -> Path:
+    """Use the same expanded root for discovery, project names and the census."""
+    return Path(root).expanduser()
+
+
 def iter_session_files(
     root: str = DEFAULT_RAW_ROOT,
     project: str | None = None,
     since: str | None = None,
 ) -> Iterator[Path]:
     """Yield Claude Code JSONL session files under `root` (S7)."""
-    base = Path(root).expanduser()
+    base = _raw_scan_root(root)
     if not base.is_dir():
         raise FileNotFoundError(f"raw session root not found: {base}")
     since_ts = datetime.fromisoformat(since).timestamp() if since is not None else None
@@ -800,7 +805,7 @@ def _raw_session_refs(
     project: str | None,
     since: str | None,
 ) -> Iterator[SessionRef]:
-    base = Path(root).expanduser()
+    base = _raw_scan_root(root)
     for path in iter_session_files(root=root, project=project, since=since):
         owning_project, is_subagent = _project_and_subagent(base, path)
         yield SessionRef(
@@ -837,7 +842,7 @@ def _raw_census(
         if include_subagents:
             count = sum(1 for _ in iter_session_files(root=root, project=project, since=since))
         else:
-            base = Path(root).expanduser()
+            base = _raw_scan_root(root)
             count = sum(
                 1
                 for path in iter_session_files(root=root, project=project, since=since)

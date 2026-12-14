@@ -2,7 +2,7 @@ import unittest
 from pathlib import Path
 
 from tests.fakes import make_call
-from toolbench.parsers import USAGE_ACCOUNTING_NOTE
+from toolbench.parsers import ClaudeParser
 from toolbench.passive import (
     CorpusFingerprint,
     Reducer,
@@ -482,6 +482,44 @@ class SessionGrainCacheCaveatRenderTests(unittest.TestCase):
         self.assertIn("Session-grain cache tokens: read=300 creation=30", summary)
         self.assertIn("S39 caveat, not ranked", summary)
 
+    def test_mixed_summary_scopes_usage_accounting_to_claude(self) -> None:
+        reducer = Reducer()
+        result = ClaudeParser().parse(
+            (FIXTURES / "cache_tokens" / "measured.jsonl").read_text().splitlines(),
+            agent="cowork",
+            source="agentsview",
+            project="p",
+        )
+        reducer.absorb("cowork", result)
+        reducer.absorb("hermes", ParseResult(calls=[], malformed=0, session_cache_read_tokens=5))
+        census = AgentCensus({"cowork": 1, "hermes": 1}, 2)
+        summary = _render(reducer, census).split("## Summary")[1]
+
+        self.assertIn("Session-grain cache tokens: read=305 creation=30", summary)
+        self.assertIn("Claude session and run totals", summary)
+        self.assertIn("once per `requestId` within each session", summary)
+        self.assertIn("falling back to `message.id`", summary)
+        self.assertIn("S43", summary)
+        self.assertIn("Entries without either ID count separately", summary)
+        self.assertIn("check the revision", summary)
+        self.assertNotIn("predates S43", summary)
+        self.assertNotIn("overcounts", summary)
+
+    def test_hermes_cache_reads_do_not_imply_claude_accounting(self) -> None:
+        reducer = Reducer()
+        reducer.absorb("hermes", ParseResult(calls=[], malformed=0, session_cache_read_tokens=5))
+        summary = _render(reducer, AgentCensus({"hermes": 1}, 1)).split("## Summary")[1]
+
+        self.assertIn("Session-grain cache tokens: read=5", summary)
+        self.assertNotIn("S43", summary)
+        self.assertNotIn("`requestId`", summary)
+
+    def test_claude_label_alone_does_not_imply_measured_usage(self) -> None:
+        reducer = Reducer()
+        reducer.absorb("claude-code", ParseResult(calls=[make_call()], malformed=0))
+        report = _render(reducer, AgentCensus({"claude-code": 1}, 1))
+        self.assertNotIn("S43", report)
+
     def test_caveat_line_absent_when_no_session_grain_data(self) -> None:
         reducer = Reducer()
         reducer.absorb("claude-code", ParseResult(calls=[make_call()], malformed=0))
@@ -714,14 +752,6 @@ class CorpusFingerprintRenderTests(unittest.TestCase):
 
     def test_no_fingerprint_line_when_absent(self) -> None:
         self.assertNotIn("Corpus fingerprint:", self._summary(None))
-
-    def test_summary_names_the_usage_accounting_rule(self) -> None:
-        """M1: a saved report must say which accounting produced its token totals,
-        or a pre-S43 baseline reads the same as a corrected one."""
-        summary = self._summary(None)
-        self.assertIn(f"- {USAGE_ACCOUNTING_NOTE}", summary)
-        self.assertIn("S43", USAGE_ACCOUNTING_NOTE)
-
 
     def test_run_section_names_the_detached_head_blind_spot(self) -> None:
         """TB-28: a detached-HEAD delegator is invisible to branch attribution. The

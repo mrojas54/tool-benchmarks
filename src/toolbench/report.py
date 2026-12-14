@@ -7,7 +7,6 @@ from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from toolbench.parsers import USAGE_ACCOUNTING_NOTE
 from toolbench.reducer import OVERSIZED_OUTPUT_TOKENS, AgentStats, Reducer, RunStats
 from toolbench.run_manifest import RunManifest
 from toolbench.sources import AgentCensus, SkipReason, SkipRecord
@@ -778,6 +777,13 @@ def _summary_join_lines(reducer: Reducer) -> list[str]:
             f"creation={cache_creation_total} "
             f"({measured_cache_sessions} measured sessions; S39 caveat, not ranked)"
         )
+    if reducer.has_claude_usage:
+        out.append(
+            "- **Usage accounting (S43)** — Claude session and run totals count usage "
+            "once per `requestId` within each session, falling back to `message.id`. "
+            "Entries without either ID count separately. If a report lacks this note, "
+            "check the revision that generated it before comparing totals."
+        )
     return out
 
 
@@ -871,7 +877,6 @@ def _render_summary(
     timeout_note = _agentsview_timeout_note(agentsview_timeout, skips)
     if timeout_note:
         out.append(timeout_note)
-    out.append(f"- {USAGE_ACCOUNTING_NOTE}")
     out.append("- Note: --since is file-mtime based.")
     if since_note:
         out.append(f"- --since value used: {since_note}")
