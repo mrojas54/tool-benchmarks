@@ -824,11 +824,14 @@ window can vanish at `sessions == 0`.
   A `--date-*` window that scans sessions but joins zero calls still renders the
   report and honors `--out` (#135).
 
-The fast test suite is hermetic — it fakes the `agentsview` CLI, points
-`$HERMES_HOME` at a fixture database, and never touches `~/.claude` or
-`~/.hermes`, so the inner loop never depends on a live daemon. One test in
-`tests/test_hermes.py` reads the real hermes archive to pin the schema
-compatibility envelope, and skips when that archive is absent.
+Use a temporary raw root, `tests.fakes.FakeRunner` and a fixture database
+under `$HERMES_HOME` for tests. The pytest guard blocks raw scans of
+`~/.claude/projects`, its subdirectories and its ancestors. Even with
+`--limit 1`, the census walks the entire root. The guard checks frozen
+transcript paths separately before the loader opens them.
+
+The optional live schema check in `tests/test_hermes.py` requires
+`TOOLBENCH_LIVE=1` and a local Hermes archive.
 
 Hermes databases are always opened `file:…?mode=ro`. A running hermes owns
 those files; the adapter never writes to them.
