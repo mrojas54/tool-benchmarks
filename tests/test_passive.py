@@ -752,10 +752,6 @@ class NonUtf8SessionTests(unittest.TestCase):
         self.assertIn("bad-session", report)
 
 class RunManifestMainTests(unittest.TestCase):
-    # An empty root and a runner with no scripted responses: the manifest is read
-    # before discovery, so neither may be touched. `FakeRunner([])` raises on any
-    # call, and `runner.calls` proves no discovery ran.
-
     def test_malformed_run_manifest_exits_1_with_a_clear_message(self) -> None:
         """The ticket originally pointed --run-manifest at agents.md (markdown).
         Feeding one in must fail clearly, not with a stack trace."""

@@ -1086,7 +1086,7 @@ def main(
     # number of a's sessions `--limit` never pulled: both sides observed, neither inferred.
     sampled_by_agent = Counter(ref.agent for ref in refs)
 
-    scan =_scan_refs(refs, runner=runner, run=run, args=args, skips=skips)
+    scan = _scan_refs(refs, runner=runner, run=run, args=args, skips=skips)
 
     # Zero joined calls is NOT the same as zero sessions matched: a narrow
     # `--date-from`/`--date-to` window can scan sessions whose tool calls all fall

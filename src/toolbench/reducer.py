@@ -150,6 +150,7 @@ class Reducer:
     inefficiency: InefficiencyCounters = field(default_factory=InefficiencyCounters)
     run: RunManifest | None = None
     run_stats: RunStats = field(default_factory=RunStats)
+    has_claude_usage: bool = False
 
     def absorb(self, agent: str, result: ParseResult) -> None:
         """Fold one parsed session's calls into the running counters.
@@ -168,6 +169,9 @@ class Reducer:
         agent_stats.sessions += 1
 
         _absorb_session_cache(agent_stats, result)
+        # ClaudeParser also handles cowork. Hermes cache rows have no usage messages.
+        if result.session_usage_messages:
+            self.has_claude_usage = True
 
         # S40: entry-grain run attribution. Kept out of the per-call loop -- cache
         # tokens are billed per message, not per tool call.
