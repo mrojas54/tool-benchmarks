@@ -10,13 +10,17 @@ from typing import Any
 
 import pytest
 
+from toolbench import sources
 from toolbench.sources import DEFAULT_RAW_ROOT, RawFileLoader, SessionRef
 
 _LIVE_ARCHIVE = Path(DEFAULT_RAW_ROOT).expanduser().resolve()
 
 
-def _check_archive_path(path: Path) -> None:
-    if path.resolve().is_relative_to(_LIVE_ARCHIVE):
+def _check_archive_path(path: Path, *, recursive: bool = False) -> None:
+    resolved = path.resolve()
+    if resolved.is_relative_to(_LIVE_ARCHIVE) or (
+        recursive and _LIVE_ARCHIVE.is_relative_to(resolved)
+    ):
         raise AssertionError(
             f"test reached the live session archive ({DEFAULT_RAW_ROOT}). "
             "Use a temporary root and freeze only fixture paths."
@@ -25,14 +29,14 @@ def _check_archive_path(path: Path) -> None:
 
 @pytest.fixture(autouse=True)
 def _forbid_live_archive(monkeypatch: pytest.MonkeyPatch) -> None:
-    original_expanduser = Path.expanduser
+    original_root = sources._raw_scan_root
     original_lines = RawFileLoader.lines
     original_run = subprocess.run
 
-    def guarded_expanduser(self: Path) -> Path:
-        expanded = original_expanduser(self)
-        _check_archive_path(expanded)
-        return expanded
+    def guarded_root(root: str) -> Path:
+        base = original_root(root)
+        _check_archive_path(base, recursive=True)
+        return base
 
     def guarded_lines(self: RawFileLoader, ref: SessionRef) -> Iterator[str]:
         # Frozen paths bypass discovery and arrive here without expansion.
@@ -47,6 +51,6 @@ def _forbid_live_archive(monkeypatch: pytest.MonkeyPatch) -> None:
             )
         return original_run(args, *rest, **kwargs)
 
-    monkeypatch.setattr(Path, "expanduser", guarded_expanduser)
+    monkeypatch.setattr(sources, "_raw_scan_root", guarded_root)
     monkeypatch.setattr(RawFileLoader, "lines", guarded_lines)
     monkeypatch.setattr(subprocess, "run", guarded_run)
