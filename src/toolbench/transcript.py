@@ -137,8 +137,8 @@ class TurnStats:
     non_tool_output: bool = False
 
 
-# git stamps a literal "HEAD" as the branch when the checkout is detached, so this is
-# a real gitBranch value that is not a branch name -- and no manifest can list it.
+# Claude records "HEAD" for a detached checkout. Only these entries use
+# their working directory for run attribution.
 DETACHED_BRANCH = "HEAD"
 
 

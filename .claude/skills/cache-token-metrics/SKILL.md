@@ -5,9 +5,9 @@ description: Measure a lattice-orchestrator run's cache-token cost (read + creat
 
 # cache-token-metrics
 
-Answers one question: **did a change actually cut a run's token cost?** It reads the raw
-Claude Code transcripts of a lattice run, sums `usage` per session, folds the run's
-sessions into one total, and normalizes per ticket so runs of different size compare.
+**Did a change cut a run's token cost?** Compare cache reads and creation
+per ticket. A session can span several branches, so the analyzer counts
+only the entries that match the run.
 
 Session summing goes through **`ClaudeParser`** (S39 / CQ 1.2) — the same parse path as
 every other passive-analyzer report. Run-grain grouping (`--run-manifest` / `--tickets`)
@@ -36,22 +36,21 @@ check the Summary's `Raw root scanned:` line to confirm which tree the numbers c
    path is then the only thing that can tie their usage to the run (paths must be
    absolute or `~`-relative; never list the repo root). No run-id exists inside a
    transcript — the branch and worktree sets in this manifest *are* the correlation.
-3. **Sum per session** — the passive analyzer's `ClaudeParser` stamps session-grain
-   `cache_read` / `cache_creation` / input / output *and* buckets that same usage by each
-   entry's `gitBranch` (S40), so a session that straddles branches only donates the entries
-   that actually touched the run's branches, not its whole total.
-4. **Aggregate + normalize** — `--run-manifest` folds every scanned session's matching
-   branch buckets into one run total (reporting unattributed spillover and any manifest
-   branch that matched zero entries); `--tickets N` overrides the per-ticket divisor,
-   otherwise `len(manifest.tickets)` is used (`--tickets` without `--run-manifest`
-   is a no-op; `--tickets 0` is rejected at parse).
+3. **Check which entries count.** Put only named branches in `branches`.
+   A named branch decides whether an entry counts even inside a listed
+   worktree. For `gitBranch="HEAD"`, the entry's `cwd` must be at or below
+   a listed worktree. Nested paths count once under the deepest match.
+4. **Compare per ticket.** `--run-manifest` sums both kinds of match.
+   `--tickets N` overrides the manifest ticket count. Without either count,
+   the report omits the per-ticket line. The CLI rejects `--tickets 0`
+   and ignores `--tickets` without `--run-manifest`.
 
 ```bash
 # from ~ , per run. `toolbench` is installed editable into the repo's venv (src
 # layout), so `uv run --project` resolves it from any cwd -- no PYTHONPATH, and
 # no `cd`ing into the repo, which would defeat the cwd hygiene above.
 # Discovery flags (--agent/--project/--since/--limit) still bound which sessions get
-# scanned; --run-manifest then filters+folds by branch within that scan.
+# scanned. The manifest selects matching entries within that scan.
 uv run --project ~/tool-benchmarks toolbench passive \
     --agent claude --run-manifest run-A.json --tickets 12
 ```
@@ -65,17 +64,14 @@ uv run --project ~/tool-benchmarks toolbench passive \
   buckets; `TOTAL_BILLED` is unchanged. **This is why the reader always prints creation next
   to read** — cache-read alone misleads (S39). The eval
   `test_prefix_sharing_trap_read_drop_offset_by_creation_rise` pins exactly this.
-- **Incomplete run total** = a `detached-HEAD (unattributable)` line appears. Detached
-  checkouts stamp `gitBranch="HEAD"`, which can never match a manifest branch (TB-28).
-  Detached entries whose `cwd` lies inside a manifest `worktrees` path *are* folded into
-  the run and shown on a `via worktree cwd` line; whatever no listed worktree claims is
-  named (including input/output, so an uncached first turn is not invisible) and
-  **never folded into the run** — folding would fabricate attribution; dropping would
-  silently undercount. Treat a large detached line as "the headline may be low," and a
-  `worktrees matched no detached entries` line as a mis-recorded worktree path.
-- **Narrow slice** = a large `unattributed` line. That is same-session work on non-run
-  branches inside candidate sessions (S40), not corpus-wide `main`. The run total is only
-  the in-set entry slice.
+- **`via worktree cwd`** shows the detached share already in the run total.
+  Adding it again would double-count those tokens.
+- **`detached-HEAD (unattributable)`** covers unclaimed detached usage
+  anywhere in the scan, including input and output on uncached turns.
+  Check the paths recorded at dispatch before treating it as missing run
+  cost. A worktree with no detached matches may have used a named branch.
+- **`unattributed`** covers other non-detached usage only in sessions with
+  a matching branch or detached entry. See the [worked example](../../../README.md#run-cache-tokens).
 - **Guardrails to check alongside tokens:** wall-clock (`run-state.md` timestamps),
   full-contract-escalation count (delegator completion comments — the Standard Clause 13
   flag), Result Validator pass rate. A token win that raises escalations or fails validation
@@ -91,29 +87,23 @@ Fixture-backed pytest, under the repo's standard gate — no dedicated test file
 skill; the contracts live where the code that implements them lives:
 
 ```bash
-cd ~/tool-benchmarks && uv run pytest -q tests/test_parsers.py tests/test_reducer.py tests/test_run_manifest.py
+cd ~/tool-benchmarks && uv run pytest -q tests/test_parsers.py tests/test_reducer.py tests/test_run_manifest.py tests/test_report.py
 ```
 
 - **`tests/test_parsers.py`** — per-session read+creation summation, `0`-not-`None` when
   usage is present with zero cache, `None` when unmeasured, and `gitBranch` bucketing
   (including the no-`gitBranch`-on-the-entry case, which buckets under `""`).
-- **`tests/test_reducer.py`** — run aggregation restricted to manifest branches, the
-  straddling-session counter-trap (a session touching a run branch for one entry donates
-  only that entry, not its session total), missing-branch reporting, per-ticket
-  normalization (and its `tickets > 0` guard), the prefix-sharing trap
-  (`test_prefix_sharing_trap_read_drop_offset_by_creation_rise`), and the detached-HEAD
-  blind spot (named, not folded, not mislabelled as `unattributed`; an uncached detached
-  turn with real input/output is still surfaced — TB-28).
+- **`tests/test_reducer.py`** covers mixed sessions, matching and unmatched
+  worktrees, missing branches, per-ticket normalization and prefix sharing.
+- **`tests/test_report.py`** checks that the Summary distinguishes the
+  included worktree subtotal from unclaimed detached usage.
 - **`tests/test_run_manifest.py`** — the run-manifest JSON reader itself (malformed/empty
   `branches`, non-JSON input, UTF-8 errors).
 
 ## Engine & scope
 
-`src/toolbench/parsers.py` — `ClaudeParser` stamps `ParseResult.session_cache_*` /
-input / output / `usage_by_branch`. `src/toolbench/passive.py` is the CLI that drives
-discovery/scan and feeds each `ParseResult` into a `Reducer`; when `--run-manifest`
-names a run (`src/toolbench/run_manifest.py`), the reducer folds only the manifest's
-branches into a `RunStats` and, with `--tickets N`, reports per-ticket figures.
-Run-grain grouping is a dimension on the one analyzer (TB-27 / S40) — there is no
-separate CLI for it. (The prior standalone run-aggregation module that held this
-before `--run-manifest` landed has been retired; its evals are re-homed above.)
+`ClaudeParser` in `src/toolbench/parsers.py` records session totals and
+groups usage by branch. It also splits detached usage by directory.
+`passive.py` passes each result to `Reducer`, which uses the manifest in
+`run_manifest.py` to select matching entries. `report.py` renders the
+run totals and per-ticket figures.
