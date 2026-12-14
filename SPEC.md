@@ -331,48 +331,41 @@ and re-exports the public symbols historical imports expect.
   together deliberately: a prefix-sharing change (per-ticket context extracts vs a
   shared contract) trades one for the other, so a read delta read alone misleads
   (TB-26; foundation for the per-run `--run-manifest` grouping, TB-27).
-- **S40 — per-run cache-token grouping, entry-grain.**
-  A run's cache cost is the sum of `usage` on every transcript **entry** whose
-  `gitBranch` is in the run's branch set, supplied by a JSON run-manifest
-  (`--run-manifest`, format per the S37 freeze precedent) that the orchestrator
-  emits **at dispatch**. Attribution is per-entry, not per-session: a session is
-  not owned by one run (29/158 straddle >1 branch), and delegators do not always
-  run in worktrees (one is logged as having "Ran in ROOT checkout"), so neither
-  branch nor `cwd` partitions sessions cleanly. 1834/1834 usage-bearing entries
-  carry `gitBranch` — but **presence is not attributability** (TB-28): a detached
-  checkout stamps the literal `"HEAD"`, which is the absence of a branch and can
-  never match a manifest, so such usage is neither foldable into a run nor
-  disclaimable from it (a detached delegator and unrelated detached work are
-  indistinguishable). It is therefore booked to a separate `detached_*` bucket and
-  **named** in the run section — never folded into the total (which would fabricate
-  an attribution) and never dropped (which silently undercounts the run, the
-  project's signature failure). `ClaudeParser` buckets into
-  `usage_by_branch` in its existing pass (no second interpreter, CQ 1.2), additive
-  beside the S39 session totals, so `session total == sum of buckets` is an
-  invariant. `unattributed` is the usage on non-run branches **within candidate
-  sessions** (those with >=1 entry on a run branch) — the straddle spillover;
-  scoped corpus-wide it would be dominated by unrelated `main` work. A manifest
-  branch matching zero entries is reported, never a silent zero (S23/S38). An
-  empty or missing `branches` list is `MalformedRunManifest` (exit 1) — a run
-  with no branch set would attribute nothing. Optional manifest `worktrees`
-  (the delegators' linked-worktree paths, recorded at dispatch like `branches`)
-  claim **detached** entries only: `ClaudeParser` re-splits the `"HEAD"` bucket by
-  entry `cwd` into `detached_usage_by_cwd` (a sub-partition that sums back to it),
-  and a detached entry whose `cwd` lies inside a manifest worktree — compared by
-  path components, deepest worktree wins — folds into the run total and is shown
-  on its own `via worktree cwd` line. This narrows, not reverses, TB-28's rejection
-  of cwd-based membership: `cwd` never overrides a named branch, never matches by
-  time window, and only reads a directory the orchestrator wrote down at dispatch.
-  Unclaimed detached usage stays in the `detached_*` bucket; a listed worktree
-  that claimed nothing is named. A relative worktree (can never match an absolute
-  `cwd`) or `/` (would claim everything) is `MalformedRunManifest`; the repo root
-  must not be listed. The run section renders read + creation together,
-  normalized per ticket (`--tickets N` when set, else `len(manifest.tickets)`;
-  `--tickets` without `--run-manifest` is a no-op; `--tickets 0` is rejected at
-  parse), as a Summary caveat — never a ranking column (S19).
-  `.lattice/orchestration/agents.md` cannot serve as the manifest: it discards
-  its Branch column on run completion (TB-27; builds on the session-grain sums
-  of S39/TB-26).
+- **S40 — per-run cache tokens.** Attribute each Claude usage entry after
+  S43 deduplication. A session can span several branches (29 of 158 in the
+  sample), so a single matching entry cannot establish ownership of the
+  whole session. `ClaudeParser` builds `usage_by_branch` in the S39 pass.
+  The branch buckets sum to the session total. `detached_usage_by_cwd`
+  partitions the `HEAD` bucket and sums to that bucket alone.
+
+  Record the JSON run manifest at dispatch. The Branch column in
+  `.lattice/orchestration/agents.md` disappears when the run finishes
+  (TB-27). Supply a nonempty `branches` list of named branches. Keep
+  `HEAD` out of it. Optional `worktrees` lists the linked directories
+  used by delegators. Use absolute paths after `~` expansion and leave
+  out the repository root. Missing or empty `branches`, relative worktree
+  paths and `/` raise `MalformedRunManifest` (exit 1).
+
+  - For a named branch, count the entry only if `gitBranch` is listed.
+    The working directory cannot override a branch.
+  - For `gitBranch="HEAD"`, count the entry if its `cwd` equals a listed
+    worktree or falls below it. Match normalized path components and
+    choose the deepest match once. The `via worktree cwd` subtotal is
+    already in the run total. Time windows never determine membership.
+  - Either match makes the session a candidate. Only candidate sessions
+    contribute to `unattributed`, which covers other non-detached entries,
+    including entries with no branch field.
+  - Report unclaimed detached usage from **all** scanned sessions under
+    `detached-HEAD (unattributable)` (TB-28). This includes entries with
+    no `cwd` and all detached entries when `worktrees` is absent. Show input
+    and output even if cache usage is zero. Omit an all-zero warning.
+    Name listed branches and worktrees that claimed no entries.
+
+  The Summary shows run reads and creation together, outside the rankings
+  (S19). Divide by `--tickets N` if supplied or by `len(manifest.tickets)`
+  otherwise. Omit the per-ticket line if the manifest has no tickets and
+  there is no override. `--tickets` alone has no effect. The CLI rejects
+  `--tickets 0`.
 - **S43 — Claude usage charged once per API response.** S26 records that Claude
   Code writes one response as several entries that repeat one `usage` object.
   `ClaudeParser` charges that `usage` once per response: the billing key is

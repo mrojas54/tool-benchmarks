@@ -54,10 +54,9 @@ class AgentStats:
 class RunStats:
     """One orchestration run's cache cost (S40) — caveat only, never ranked (S19).
 
-    Attribution is per-ENTRY, by that entry's `gitBranch`. `unattributed` is the
-    usage on non-run branches *within candidate sessions* (sessions with >=1 entry
-    on a run branch) — the straddle spillover, and nothing else. Scoped corpus-wide
-    it would be dominated by unrelated `main` work and read as noise on every run.
+    A session qualifies when any entry matches a run branch or a detached
+    entry matches a manifest worktree. Only matching entries count toward
+    the total. `unattributed` covers other non-detached usage in those sessions.
     """
 
     read: int = 0
@@ -67,20 +66,14 @@ class RunStats:
     candidate_sessions: int = 0
     unattributed_read: int = 0
     unattributed_creation: int = 0
-    # TB-28: usage on entries stamped gitBranch="HEAD" (a detached checkout). "HEAD"
-    # is the ABSENCE of a branch, not a branch, so it can never match a manifest and
-    # cannot be attributed to a run -- but a delegator in a detached worktree is
-    # indistinguishable from unrelated detached work, so it cannot be disclaimed
-    # either. Named, never folded into `read` (S23/S38: report the gap, never a
-    # silent zero -- and never a fabricated attribution).
+    # TB-28 tracks unclaimed detached usage across the scan. It can include
+    # unrelated work, so it stays outside the run total.
     detached_sessions: int = 0
     detached_read: int = 0
     detached_creation: int = 0
     detached_input: int = 0
     detached_output: int = 0
-    # The detached usage a manifest `worktree` DID claim (entry `cwd` inside it). Already
-    # included in read/creation/input/output above; kept apart so the report can show
-    # how much of the run total rests on cwd rather than on a branch name.
+    # The run total already includes this detached worktree subtotal.
     worktree_sessions: int = 0
     worktree_read: int = 0
     worktree_creation: int = 0
@@ -109,7 +102,7 @@ class RunStats:
         return sorted(manifest.branches - self.branches_seen)
 
     def missing_worktrees(self, manifest: RunManifest) -> list[str]:
-        """Manifest worktrees no detached entry ran in -- the same gap, for cwd."""
+        """Listed worktrees that claimed no detached entries."""
         return sorted(set(manifest.worktrees) - self.worktrees_seen)
 
 
@@ -253,11 +246,8 @@ class Reducer:
         worktree -- contribute anything."""
         assert self.run is not None
 
-        # TB-28: book detached-HEAD usage BEFORE the candidate test. A delegator in a
-        # detached checkout has no run-branch entry at all, so it never reaches the
-        # loop below -- it would early-return and vanish from both the run total and
-        # `unattributed`, undercounting the run with no failure signal. Only the part
-        # no manifest worktree claims is unattributable.
+        # Record unclaimed detached usage before the early return so the
+        # report includes it even when the session has no matching entries.
         claimed = self._claim_detached(result)
         detached = result.usage_by_branch.get(DETACHED_BRANCH, BranchUsage())
         self._book_detached(_minus(detached, claimed))

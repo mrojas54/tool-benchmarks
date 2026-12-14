@@ -403,10 +403,10 @@ folded into the per-call `cache_assisted` column), the codex schema
 `payload.call_id`), typed skips + discovery reconcile (**S34–S35** / TB-21 /
 TB-23), corpus fingerprint + `--freeze` (**S36–S37** / TB-22), unjoinable
 records (**S38** / TB-24), Claude session-grain cache read+creation
-(**S39** / TB-26), and per-run cache-token grouping via `--run-manifest`,
-entry-grain by `gitBranch` (**S40** / TB-27). Both deduplicate Claude usage
-when a response ID is available (**S43**). Follow-ons name the
-detached-HEAD attribution blind spot (**TB-28**) and make
+(**S39** / TB-26), and [per-run cache totals](#run-cache-tokens) by branch
+or detached worktree (**S40** / TB-27). Both deduplicate Claude usage
+when a response ID is available (**S43**). Follow-ons report unmatched
+detached usage (**TB-28**) and make
 `--exclude-subagents` match the real nested
 `<project>/<session-uuid>/subagents/` layout (**TB-29**). AgentsView hang
 bounds + operator ceiling (**TB-32** / **TB-39**), mid-listing `auto` fallback
@@ -558,8 +558,8 @@ uv run python -m toolbench.passive --all --freeze reports/corpus.manifest   # re
 uv run python -m toolbench.probe --session /path/to/probe-session.jsonl --out reports/active-probe-comparison.md
 uv run python -m toolbench.probe --allow-seeded   # baseline table only; measures nothing
 
-# Per-run cache-token metrics (S40) — --run-manifest groups per-entry usage
-# by gitBranch, folded into the passive analyzer itself (no separate module).
+# Per-run cache-token metrics (S40) use the branch on each entry.
+# For detached HEAD, the entry's cwd must match a manifest worktree.
 # Per-ticket divisor: --tickets N when set, else len(manifest.tickets).
 # --tickets without --run-manifest is a no-op; --tickets 0 is rejected.
 # Prefer from repo root via -m; from ~ use the path form in
@@ -870,29 +870,52 @@ Some reports already used this rule before the note was added. If a
 report lacks the note, check the revision that generated it before
 comparing totals.
 
-With `--run-manifest`, the Summary also emits a **Run cache tokens** block
-(S40 caveat, never ranked):
+#### Run cache tokens
 
-```text
-- Run cache tokens (run tb-27): read=… creation=… (N candidate sessions; S40 caveat, not ranked)
-  - per ticket (T): read=… creation=…
-  - unattributed: read=… creation=… (same-session work off the run's branches)
-  - detached-HEAD (unattributable): read=… creation=… input=… output=…
-    (M sessions; may include run delegators -- run total may be low)
-  - matched no entries: feat/missing-branch
+With `--run-manifest`, the Summary counts Claude usage **per entry** (S40).
+List the run's named branches in `branches`. Keep the detached marker
+`HEAD` out of that list. To include detached work, record the linked
+worktree directories in `worktrees` at dispatch.
+
+```json
+{
+  "run": "tb-27",
+  "tickets": ["TB-1", "TB-2"],
+  "branches": ["feat/tb-1", "feat/tb-2"],
+  "worktrees": ["/wt/tb-2", "/wt/unused"]
+}
 ```
 
-Attribution is **per entry** by `gitBranch`, not per session. A manifest
-`worktrees` list (if present) is ignored for folding. The per-ticket line
-divides by `--tickets N` when that flag is set; otherwise by
-`len(manifest.tickets)` (`RunManifest.ticket_count`). `unattributed` is
-spillover inside candidate sessions (sessions with ≥1 entry on a run
-branch) — not corpus-wide `main`. `detached-HEAD` is usage stamped
-`gitBranch="HEAD"` (a detached checkout): it cannot match any manifest
-branch, so it is **named and never folded into the run total** (TB-28).
-Input/output appear on that line because an uncached detached turn can have
-zero cache and still be real billed work. A large detached or unattributed
-line means the run headline may understate what the orchestration spent.
+A named branch decides whether its entry counts, even inside a listed
+worktree. For `gitBranch="HEAD"`, the working directory (`cwd`) must equal
+a listed worktree or lie below it. The deepest match wins once.
+For example, `/wt/tb-2/src` matches `/wt/tb-2` and `/wt/tb-20` does not.
+
+In this example, one session contributes 40 cache reads and 4 creations
+on `feat/tb-1`, plus 60 reads and 6 creations from detached work in
+`/wt/tb-2/src`. The **100 reads and 10 creations already include**
+the `via worktree cwd` subtotal.
+
+```text
+- Run cache tokens (run tb-27): read=100 creation=10 (1 candidate session; S40 caveat, not ranked)
+  - per ticket (2): read=50.0 creation=5.0
+  - via worktree cwd (detached HEAD): read=60 creation=6 (1 session; included above)
+  - unattributed: read=10 creation=1 (same-session work off the run's branches)
+  - detached-HEAD (unattributable): read=7 creation=0 input=2 output=3 (1 session; may include run delegators -- run total may be low)
+  - matched no entries: feat/tb-2
+  - worktrees matched no detached entries: /wt/unused
+```
+
+- A **candidate session** has at least one matching branch or detached
+  entry. `unattributed` covers other non-detached usage in those sessions.
+  Here, the 10 reads and 1 creation came from `main` in `/wt/tb-2`.
+- `detached-HEAD (unattributable)` covers unmatched detached usage across
+  **all scanned sessions**, including work outside the run. Here the 7
+  reads came from `/wt/tb-20`. Input and output show work even when both
+  cache counts are zero. Without `worktrees`, all detached usage goes here.
+- The per-ticket line divides the run total by `--tickets N` when supplied
+  or by the number of manifest tickets. It disappears if neither supplies
+  a count.
 
 ### Troubleshooting / common pitfalls
 
@@ -945,8 +968,9 @@ line means the run headline may understate what the orchestration spent.
 | Complex deps cache looks rebuilt from a newer corpus commit than the trial | Pre-#99 `ensure_deps` copied npm manifests / ran warmups at corpus `HEAD` while the trial tree stayed on the packaged SHA | Current code pins both paths to the manifest SHA (`git show` / archived warmup tree). Clear the affected `vendor-cache-<uid>/<repo>/` leaf and re-run `ensure_deps` on current `main`. |
 | Complex oracles look wrong after a packaged-manifest SHA bump (pre-#102) | Existence-based `target.exists()` skip left stale `node_modules` while trials archived the new SHA | Current code stamps `.manifest-sha` and rebuilds on drift/missing stamp (#102). Re-run `ensure_deps` on current `main`; legacy unstamped leaves rebuild once automatically. |
 | Summary cache read ↓ but creation ↑ by ~the same | Prefix-sharing moved cost between buckets (S39/S40) | Not a win. Compare read **and** creation together; read alone misleads. |
-| `--run-manifest` run total looks too low vs wall-clock spend | Detached-HEAD usage (`gitBranch="HEAD"`) cannot match any branch set (TB-28) | Read the `detached-HEAD (unattributable)` line (includes input/output). Do not fold it into the run — a detached delegator is indistinguishable from unrelated detached work. |
-| `--run-manifest` shows a large `unattributed` line | Candidate sessions also ran on non-run branches (straddle spillover, S40) | Expected. The run total is only the in-set entry slice; do not treat session totals as run-owned. |
+| `--run-manifest` shows `detached-HEAD (unattributable)` | Some detached entries have no matching worktree. | Check the recorded paths against the delegators' working directories at dispatch. Correct missing paths and rerun. Adding the whole line to the total could include unrelated work. |
+| `worktrees matched no detached entries` | A listed path claimed no detached usage. The worktree may have used a named branch throughout. | Check the branch and directory on the entries before changing the manifest. |
+| `--run-manifest` shows a large `unattributed` line | A candidate session also contains work outside the run. | Check which branches the run used. Only matching entries count toward the [run total](#run-cache-tokens). |
 | `--run-manifest path.md` (or empty `branches`) exits 1 | Manifest must be JSON with a non-empty `branches` list (S40) | Use a dispatch-time JSON like `.lattice/orchestration/run-tb21-23.json`; `agents.md` cannot serve (Branch column is discarded on completion). |
 | `--exclude-subagents` still includes nested subagents / freeze replay ignores the flag | Pre-TB-29 discovery checked `rel.parts[1] == "subagents"` (flat layout that does not exist on disk); freeze manifests could pin stale `"is_subagent": false` | Current code matches `"subagents" in rel.parts[1:-1]` and ORs path re-derivation on freeze replay. Re-run on current `main`; rewrite the freeze manifest only if you intentionally want a new pin. |
 | `--exclude-subagents` on an AgentsView replay still includes a real subagent | Pre-TB-31 AgentsView manifest persisting a stale `"is_subagent": false`; AgentsView refs carry `path=None`, so TB-29's path-based self-heal above (which only reads `path`) can never correct them (fixed 20260921) | Current code restamps AgentsView refs from a fresh parent probe (`agentsview_parent_ids`) whenever `--exclude-subagents` is set on replay, overwriting the stored flag. Re-run on current `main`; a plain replay (no `--exclude-subagents`) is unaffected and stays fully hermetic. |

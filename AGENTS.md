@@ -98,7 +98,9 @@ hermetic test suite plus strict gate as end-to-end coverage. README and
 - `--run-manifest <run.json>` belongs to `toolbench.passive`. Outside the
   checkout, invoke the installed console script with
   `uv run --project ~/tool-benchmarks toolbench passive --run-manifest run.json`.
-  Detached checkouts remain separate `HEAD` runs rather than joining totals.
+  List named branches in `branches`. A detached `HEAD` entry counts when its
+  `cwd` is at or below a listed worktree. The run total already includes
+  `via worktree cwd`. Unmatched detached usage appears separately.
 - `--limit` is a global recency cap, so per-agent sample fractions may differ or
   vanish. Treat cross-agent ratios as comparable only when no uneven-sampling
   warning is emitted. Attribution must use observed truncation/skip signals;

@@ -682,7 +682,7 @@ def _summary_sampling_lines(
 
 
 def _summary_run_lines(reducer: Reducer, run_tickets: int | None) -> list[str]:
-    """S40 per-run cache cost, plus the three lines that keep its total honest.
+    """S40 per-run cache cost, included worktree subtotal and attribution gaps.
 
     Caveat only -- never ranked, never folded into an inefficiency ratio (S19). Read and
     creation always together (S39).
@@ -713,15 +713,8 @@ def _summary_run_lines(reducer: Reducer, run_tickets: int | None) -> list[str]:
             f"(same-session work off the run's branches)"
         )
     if run_stats.detached_sessions:
-        # TB-28: usage from DETACHED checkouts (gitBranch="HEAD"). Unattributable
-        # by construction -- "HEAD" matches no manifest branch -- so it is neither
-        # counted in the run nor discardable: a detached delegator and unrelated
-        # detached work look identical. Name it so the run total is never read as
-        # complete when it may not be (S23/S38).
-        # input/output are shown HERE though the run headline is cache-only (S40):
-        # an uncached detached turn has zero cache and real input/output, and a
-        # bare "read=0 creation=0" would read as "nothing to see" -- a lie by
-        # omission on the one line whose whole job is to disclose what was missed.
+        # Only unclaimed detached usage appears here. Include input and output
+        # so an uncached turn with zero reads and creations remains visible.
         out.append(
             f"  - detached-HEAD (unattributable): "
             f"read={run_stats.detached_read} "
@@ -753,7 +746,7 @@ def _summary_worktree_claim_line(run_stats: RunStats) -> list[str]:
 
 
 def _summary_missing_worktree_line(run_stats: RunStats, run: RunManifest) -> list[str]:
-    """A listed worktree no detached entry ran in -- named like an unmatched branch."""
+    """Show listed worktrees that claimed no detached entries."""
     missing = run_stats.missing_worktrees(run)
     if not missing:
         return []
