@@ -38,6 +38,15 @@ HERMES_TRACE_VERSION = "hermes-agent"
 DEFERRAL_TOOL_NAMES = frozenset({"ToolSearch"})
 SUBAGENT_TOOL_NAMES = frozenset({"Agent", "Task", "spawn_agent"})
 
+# Printed in every report Summary so a saved report names the rule that produced its
+# token numbers. Reports from before S43 lack the line, which is how to tell them
+# apart: they summed every entry and overcount (M1, 20261130 tech-debt report).
+USAGE_ACCOUNTING_NOTE = (
+    "Usage accounting: charged once per API response (S43; keyed by `requestId`, "
+    "else `message.id`). A report without this line predates S43 (2026-10-13) and "
+    "overcounts tokens; do not compare its token totals with this one."
+)
+
 
 class TurnKeyError(ValueError):
     """Raised when `track_turns=True` but a turn cannot be keyed to `requestId`."""

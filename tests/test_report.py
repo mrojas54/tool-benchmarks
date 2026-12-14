@@ -2,6 +2,7 @@ import unittest
 from pathlib import Path
 
 from tests.fakes import make_call
+from toolbench.parsers import USAGE_ACCOUNTING_NOTE
 from toolbench.passive import (
     CorpusFingerprint,
     Reducer,
@@ -713,6 +714,13 @@ class CorpusFingerprintRenderTests(unittest.TestCase):
 
     def test_no_fingerprint_line_when_absent(self) -> None:
         self.assertNotIn("Corpus fingerprint:", self._summary(None))
+
+    def test_summary_names_the_usage_accounting_rule(self) -> None:
+        """M1: a saved report must say which accounting produced its token totals,
+        or a pre-S43 baseline reads the same as a corrected one."""
+        summary = self._summary(None)
+        self.assertIn(f"- {USAGE_ACCOUNTING_NOTE}", summary)
+        self.assertIn("S43", USAGE_ACCOUNTING_NOTE)
 
 
     def test_run_section_names_the_detached_head_blind_spot(self) -> None:
