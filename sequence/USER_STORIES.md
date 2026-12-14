@@ -116,10 +116,9 @@ fewest context tokens, so I can compare paths, not just individual calls.*
 *As an operator dispatching orchestrated runs, I want per-run cache-token totals,
 so I can cost a run without fabricating attribution.*
 
-- **AC-23** `--run-manifest` attributes usage per transcript **entry** by
-  `gitBranch` (not per session); detached `"HEAD"` usage is booked to a named
-  `detached_*` bucket, never folded into the run total or dropped from the
-  report/accounting. (S40)
+- **AC-23** `--run-manifest` counts each usage entry on a listed branch.
+  For detached `HEAD`, it counts entries whose `cwd` matches a listed
+  worktree and reports unmatched usage separately. (S40)
 - **AC-24** A manifest branch matching zero entries is reported, never a silent
   zero; `session total == sum of buckets` holds. (S40)
 
@@ -252,10 +251,9 @@ This story **bridges**: the tracing substrate is as-built (AC-44…46, each with
   are counted as real tool use and attributed to the owning project, with
   `is_subagent` set at discovery; `--exclude-subagents` drops them by that flag,
   never by a path-substring afterthought. (S13)
-- **AC-45** A run's cost is attributed per transcript **entry** by `gitBranch`,
-  so a session straddling branches (29/158) is split correctly and never
-  double-counted; detached-`HEAD` work is booked to its own named bucket, never
-  folded into the run total or dropped from the report/accounting. (S40)
+- **AC-45** When a session spans branches or worktrees, count only the
+  entries that match the run under AC-23. A detached entry in nested
+  worktrees counts once, under the deepest matching path. (S40)
 - **AC-46** Subagent fan-out is surfaced as an inefficiency callout naming its
   top-offending spawn primitive (codex `spawn_agent`, not `wait_agent`). (S14/S33)
 - **AC-47** `forward` For a targeted tool, the loop presents its cost unified
