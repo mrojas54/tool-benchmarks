@@ -25,12 +25,28 @@ def test_guard_blocks_raw_discovery_below_archive(archive: Path) -> None:
         main(["--index-source", "raw", "--raw-root", str(project)], runner=FakeRunner([]))
 
 
-def test_guard_blocks_frozen_absolute_path(archive: Path, tmp_path: Path) -> None:
+@pytest.mark.parametrize("via_symlink", [False, True], ids=["absolute", "symlink"])
+def test_guard_blocks_frozen_path(archive: Path, tmp_path: Path, via_symlink: bool) -> None:
     transcript = archive / "session.jsonl"
     transcript.write_text('{"sessionId":"session"}\n', encoding="utf-8")
+    if via_symlink:
+        alias = tmp_path / "alias.jsonl"
+        alias.symlink_to(transcript)
+        transcript = alias
     manifest = tmp_path / "freeze.json"
     ref = SessionRef("claude-code", "raw", "project", "session", str(transcript))
     write_manifest(str(manifest), [ref], "test")
 
     with pytest.raises(AssertionError, match="live session archive"):
         main(["--freeze", str(manifest)], root=str(tmp_path), runner=FakeRunner([]))
+
+
+def test_guard_allows_sibling_with_shared_prefix(archive: Path, tmp_path: Path) -> None:
+    root = archive.with_name("projects-copy")
+    root.mkdir()
+    (root / "session.jsonl").write_text('{"sessionId":"session"}\n', encoding="utf-8")
+    report = tmp_path / "report.md"
+    args = ["--index-source", "raw", "--raw-root", str(root), "--out", str(report)]
+
+    assert main(args, runner=FakeRunner([])) == 0
+    assert "scanned: 1" in report.read_text(encoding="utf-8")

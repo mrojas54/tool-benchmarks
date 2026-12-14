@@ -482,15 +482,20 @@ class SessionGrainCacheCaveatRenderTests(unittest.TestCase):
         self.assertIn("Session-grain cache tokens: read=300 creation=30", summary)
         self.assertIn("S39 caveat, not ranked", summary)
 
-    def test_summary_explains_claude_usage_and_historical_comparisons(self) -> None:
+    def test_mixed_summary_scopes_usage_accounting_to_claude(self) -> None:
         reducer = Reducer()
         result = ClaudeParser().parse(
             (FIXTURES / "cache_tokens" / "measured.jsonl").read_text().splitlines(),
-            agent="cowork", source="agentsview", project="p",
+            agent="cowork",
+            source="agentsview",
+            project="p",
         )
         reducer.absorb("cowork", result)
-        summary = _render(reducer, AgentCensus({"cowork": 1}, 1)).split("## Summary")[1]
+        reducer.absorb("hermes", ParseResult(calls=[], malformed=0, session_cache_read_tokens=5))
+        census = AgentCensus({"cowork": 1, "hermes": 1}, 2)
+        summary = _render(reducer, census).split("## Summary")[1]
 
+        self.assertIn("Session-grain cache tokens: read=305 creation=30", summary)
         self.assertIn("Claude session and run totals", summary)
         self.assertIn("once per `requestId` within each session", summary)
         self.assertIn("falling back to `message.id`", summary)
@@ -508,6 +513,12 @@ class SessionGrainCacheCaveatRenderTests(unittest.TestCase):
         self.assertIn("Session-grain cache tokens: read=5", summary)
         self.assertNotIn("S43", summary)
         self.assertNotIn("`requestId`", summary)
+
+    def test_claude_label_alone_does_not_imply_measured_usage(self) -> None:
+        reducer = Reducer()
+        reducer.absorb("claude-code", ParseResult(calls=[make_call()], malformed=0))
+        report = _render(reducer, AgentCensus({"claude-code": 1}, 1))
+        self.assertNotIn("S43", report)
 
     def test_caveat_line_absent_when_no_session_grain_data(self) -> None:
         reducer = Reducer()
